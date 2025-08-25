@@ -75,8 +75,8 @@ export interface TransactionListProps {
 
 // types.ts or directly above the component
 export interface LoginScreenProps {
-  onLogin: (password: string) => Promise<boolean>;
-  onSetPassword: (newPassword: string) => void;
+  onLogin: (email: string, password: string) => Promise<boolean>;
+  onSetPassword: (email: string, newPassword: string) => void;
   hasPassword: boolean;
 }
 
@@ -496,7 +496,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({ onAddTransaction, cou
 
           <button
             type="submit"
-            className="w-full bg-indigo-600 text-white py-2 px-4 rounded-lg font-semibold hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800 transition-all duration-300 transform hover:scale-101"
+            className="w-full bg-indigo-600 text-white py-3 px-4 rounded-full font-semibold hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800 transition-all duration-300 transform hover:scale-101"
           >
             Add Transaction
           </button>
@@ -772,6 +772,7 @@ const TransactionList: React.FC<TransactionListProps> = ({ transactions, loading
 
 const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin, onSetPassword, hasPassword }) => {
   const [password, setPassword] = useState('');
+  const [email, setEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
@@ -781,9 +782,9 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin, onSetPassword, hasPa
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const success = await onLogin(password);
+    const success = await onLogin(email, password);
     if (!success) {
-      setError('Incorrect password');
+      setError('Incorrect credentials. Please try again.');
       setTimeout(() => setError(''), 3000);
     }
   };
@@ -798,102 +799,131 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin, onSetPassword, hasPa
       setError('Password must be at least 6 characters long');
       return;
     }
-    onSetPassword(newPassword);
+    onSetPassword(email, newPassword);
   };
 
   return (
     <div className="flex items-center justify-center min-h-screen bg-gray-100 dark:bg-gray-900">
-      <div className="w-full max-w-md p-8 space-y-8 bg-white dark:bg-gray-800 rounded-2xl shadow-2xl">
-        <div className="text-center">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Transaction Flow</h1>
-          <p className="mt-2 text-gray-600 dark:text-gray-400">
-            {hasPassword
-              ? 'Please enter your password to continue.'
-              : 'Welcome! Please set a password to secure your data.'}
-          </p>
+      <div className="w-full max-w-md pt-1 bg-gradient-to-r from-indigo-500  via-amber-500 to-pink-500 rounded-tr-[2.5rem] rounded-tl-[2.5rem] rounded-b-[2.5rem] shadow-2xl relative">
+        <div className="w-full max-w-md p-8 space-y-8 bg-white dark:bg-gray-800 rounded-[2.5rem]">
+          <div className="text-center">
+            <img className='absolute top-[-50px] left-1/2 transform -translate-x-1/2 size-20 rounded-full' src="./transactionflow-logo.png" alt="Transaction Flow Logo" />
+            <h1 className="text-3xl font-bold text-indigo-600">Transaction Flow</h1>
+            <p className="mt-2 text-gray-600 dark:text-gray-400">
+              {hasPassword
+                ? 'Please enter your email and password to continue.'
+                : 'Welcome! Please set email and password to continue.'}
+            </p>
+          </div>
+
+          {hasPassword ? (
+            <form onSubmit={handleLogin} className="space-y-6">
+              <div className="flex items-end mt-1">
+                <div className='w-full'>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Email</label>
+                  <input
+                    type="email"
+                    value={email}
+                    placeholder='Type your email here...'
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:border-indigo-500  focus:ring-indigo-500"
+                    required
+                  />
+                </div>
+              </div>
+              <div className="flex items-end mt-1">
+                <div className='w-full'>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Password</label>
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    placeholder='Type your password here...'
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:border-indigo-500  focus:ring-indigo-500"
+                    required
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="p-3 flex items-center text-sm leading-5"
+                >
+                  {showPassword ? <EyeOff className="h-5 w-5 text-gray-500" /> : <Eye className="h-5 w-5 text-gray-500" />}
+                </button>
+              </div>
+              <button
+                type="submit"
+                className="w-full flex justify-center items-center bg-indigo-600 text-white py-3 px-4 rounded-full font-semibold hover:bg-indigo-700 focus:outline-none focus:ring-0 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800 transition-all duration-300"
+              >
+                <LogIn className="h-5 w-5 mr-2" /> Login
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleSetPassword} className="space-y-6">
+              <div className="flex items-end mt-1">
+                <div className='w-full'>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Email</label>
+                  <input
+                    type="email"
+                    value={email}
+                    placeholder='Type your email here...'
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:border-indigo-500  focus:ring-indigo-500"
+                    required
+                  />
+                </div>
+              </div>
+              <div className="flex items-end mt-1">
+                <div className='w-full'>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">New Password</label>
+                  <input
+                    type={showNewPassword ? 'text' : 'password'}
+                    value={newPassword}
+                    placeholder='Type New Password'
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:border-indigo-500  focus:ring-indigo-500"
+                    required
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword((prev) => !prev)}
+                  className="p-3 flex items-center text-sm leading-5"
+                >
+                  {showNewPassword ? <EyeOff className="h-5 w-5 text-gray-500" /> : <Eye className="h-5 w-5 text-gray-500" />}
+                </button>
+              </div>
+              <div className="flex items-end mt-1">
+                <div className='w-full'>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Confirm Password</label>
+                  <input
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    value={confirmPassword}
+                    placeholder='Re-type New Password'
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:border-indigo-500 focus:ring-indigo-500"
+                    required
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword((prev) => !prev)}
+                  className="p-3 flex items-center text-sm leading-5"
+                >
+                  {showConfirmPassword ? <EyeOff className="h-5 w-5 text-gray-500" /> : <Eye className="h-5 w-5 text-gray-500" />}
+                </button>
+              </div>
+              <button
+                type="submit"
+                className="w-full bg-indigo-600 text-white py-3 px-4 rounded-full font-semibold hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800 transition-all duration-300"
+              >
+                Set Password & Start
+              </button>
+            </form>
+          )}
+
+          {error && <p className="text-center text-red-500 text-sm mt-4">{error}</p>}
         </div>
-
-        {hasPassword ? (
-          <form onSubmit={handleLogin} className="space-y-6">
-            <div className="flex items-end mt-1">
-              <div className='w-full'>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Password</label>
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  placeholder='Type your password here...'
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:border-indigo-500  focus:ring-indigo-500"
-                  required
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                className="p-3 flex items-center text-sm leading-5"
-              >
-                {showPassword ? <EyeOff className="h-5 w-5 text-gray-500" /> : <Eye className="h-5 w-5 text-gray-500" />}
-              </button>
-            </div>
-            <button
-              type="submit"
-              className="w-full flex justify-center items-center bg-indigo-600 text-white py-2 px-4 rounded-lg font-semibold hover:bg-indigo-700 focus:outline-none focus:ring-0 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800 transition-all duration-300"
-            >
-              <LogIn className="h-5 w-5 mr-2" /> Login
-            </button>
-          </form>
-        ) : (
-          <form onSubmit={handleSetPassword} className="space-y-6">
-            <div className="flex items-end mt-1">
-              <div className='w-full'>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">New Password</label>
-                <input
-                  type={showNewPassword ? 'text' : 'password'}
-                  value={newPassword}
-                  placeholder='Type New Password'
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:border-indigo-500  focus:ring-indigo-500"
-                  required
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowNewPassword((prev) => !prev)}
-                className="p-3 flex items-center text-sm leading-5"
-              >
-                {showNewPassword ? <EyeOff className="h-5 w-5 text-gray-500" /> : <Eye className="h-5 w-5 text-gray-500" />}
-              </button>
-            </div>
-            <div className="flex items-end mt-1">
-              <div className='w-full'>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Confirm Password</label>
-                <input
-                  type={showConfirmPassword ? 'text' : 'password'}
-                  value={confirmPassword}
-                  placeholder='Re-type New Password'
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:border-indigo-500 focus:ring-indigo-500"
-                  required
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowConfirmPassword((prev) => !prev)}
-                className="p-3 flex items-center text-sm leading-5"
-              >
-                {showConfirmPassword ? <EyeOff className="h-5 w-5 text-gray-500" /> : <Eye className="h-5 w-5 text-gray-500" />}
-              </button>
-            </div>
-            <button
-              type="submit"
-              className="w-full bg-indigo-600 text-white py-2 px-4 rounded-lg font-semibold hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800 transition-all duration-300"
-            >
-              Set Password & Start
-            </button>
-          </form>
-        )}
-
-        {error && <p className="text-center text-red-500 text-sm mt-4">{error}</p>}
       </div>
     </div>
   );
@@ -1019,22 +1049,24 @@ export default function App() {
   };
 
   // --- Auth Handlers ---
-  const handleSetPassword: (newPassword: string) => Promise<void> = async (password) => {
+  const handleSetPassword: (email: string, newPassword: string) => Promise<void> = async (email, password) => {
     // In a real app, use a proper hashing library like bcrypt.
     // For this client-side example, a simple approach is used.
     const hash = btoa(password); // Simple encoding, not true hashing
+    await db.set(CONFIG_STORE_NAME, { key: 'email', value: email });
     await db.set(CONFIG_STORE_NAME, { key: 'passwordHash', value: hash });
     setHasPassword(true);
     setIsAuthenticated(true);
   };
 
-  const handleLogin = async (password: string) => {
+  const handleLogin = async (email: string, password: string) => {
+    const storedEmail = await db.get(CONFIG_STORE_NAME, 'email');
     const storedHash = await db.get(CONFIG_STORE_NAME, 'passwordHash');
 
     const hash = btoa(password);
 
-    if (storedHash && 'value' in storedHash) {
-      if (storedHash.value === hash) {
+    if (storedEmail && 'value' in storedEmail && storedHash && 'value' in storedHash) {
+      if (storedEmail.value === email && storedHash.value === hash) {
         setIsAuthenticated(true);
         return true;
       }
@@ -1190,7 +1222,7 @@ export default function App() {
           5: { cellWidth: 30 }, // User
           6: { cellWidth: 40 }, // Remarks
         },
-        didDrawPage: function (data:any) {
+        didDrawPage: function (data: any) {
           const pageCount = doc.internal.getNumberOfPages();
           doc.setFontSize(9);
           doc.setTextColor(150);
@@ -1210,10 +1242,13 @@ export default function App() {
 
   return (
     <div className="bg-gray-100 dark:bg-gray-900 min-h-screen font-sans text-gray-900 dark:text-gray-100 transition-colors duration-300">
-      <header className="bg-white/70 dark:bg-gray-800/70 backdrop-blur-lg sticky top-0 z-10 shadow-md">
+      <header className="bg-white/70 dark:bg-gray-800/70 backdrop-blur-lg sticky top-0 z-10 shadow-md shadow-gray-200`">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center py-4">
-            <h1 className="text-lg sm:text-2xl font-bold text-indigo-600 dark:text-indigo-400">Transaction Flow</h1>
+            <div className='flex items-center'>
+              <img src="./transactionflow-logo.png" alt="Transaction Flow Logo" className="h-10 w-10 rounded-full inline-block mr-2" />
+              <h1 className="text-lg sm:text-2xl font-bold text-indigo-600 dark:text-indigo-400">Transaction Flow</h1>
+            </div>
             <div className="flex items-center space-x-2">
               <Tooltip text={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}>
                 <button
