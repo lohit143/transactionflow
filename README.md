@@ -1,87 +1,92 @@
 # Transaction Flow
 
-Transaction Flow দিয়ে ভারতীয় রুপিতে (₹) দৈনন্দিন আয় ও খরচের হিসাব রাখা যায়। টাকা পেলে **Credit**, আর টাকা দিলে **Debit** হিসেবে লিখুন। ড্যাশবোর্ডে দেখা যাবে মোট কত টাকা এসেছে, কত গেছে এবং দুইয়ের পার্থক্য কত।
+**Transaction Flow** is a lightweight, offline-first personal and small-business finance tracker built for managing daily income (**Credit**) and expenses (**Debit**) in Indian Rupees (`₹`). It provides an instant overview of total money received, total money paid, and current net balance, along with smart filtering, searchable entries, and CSV/PDF reporting—all stored locally in your browser.
 
-**Net balance = Total credit − Total debit**। যেমন, ₹১,২০০ পেলে আর ₹৪৫০ খরচ করলে ব্যালেন্স হবে ₹৭৫০। শুধু Debit ফিল্টার করলে একই জায়গায় দেখাবে −₹৪৫০। ফিল্টার চালু থাকলে হিসাব শুধু মিলে যাওয়া লেনদেনের ওপর হয়। অ্যাপ ব্যাংক থেকে স্বয়ংক্রিয়ভাবে ব্যালেন্স বা লেনদেন আনে না।
+---
 
-## কোন কাজে ব্যবহার করবেন
+## Use Cases
 
-| আপনার কাজ | যেভাবে করবেন | কী জানতে পারবেন |
+| Use Case | How to Use It | Outcome |
 | --- | --- | --- |
-| মাসের খরচ দেখা | Filters থেকে This month ও Debit বাছুন | মাসের শুরু থেকে আজ পর্যন্ত মোট খরচ |
-| দোকানের নগদ হিসাব মেলানো | Today ও Cash বাছুন | আজ নগদে কত টাকা এসেছে ও গেছে |
-| ক্লায়েন্টের পেমেন্ট খোঁজা | নাম বা ইনভয়েসের Reference ID দিয়ে সার্চ করুন | কবে কত টাকা পেয়েছেন এবং কী মন্তব্য লিখেছিলেন |
-| বড় খরচ শনাক্ত করা | Debit বেছে Amount অনুযায়ী বড় থেকে ছোট সাজান | কোন খাতে বেশি খরচ হয়েছে, যদি Remarks-এ খাত লিখে থাকেন |
-| নির্দিষ্ট সময়ের রিপোর্ট তৈরি | From ও To দিয়ে সময়সীমা বেছে Export PDF চাপুন | নির্বাচিত লেনদেনের একটি শেয়ারযোগ্য রিপোর্ট |
+| **Daily Personal Expense Tracking** | Log daily **Debit (Paid)** and **Credit (Received)** entries with Cash or Online mode | Track where money goes and view your real-time net balance |
+| **Shop / Cashbook Reconciliation** | Filter by today's date and `Cash` payment mode | Verify exact cash-in and cash-out totals at the end of the day |
+| **Client & Vendor Payment History** | Use **Smart Search** by user name or `Reference ID` | Quickly locate when a payment was made or received, along with remarks |
+| **Period-Based Financial Reporting** | Set `Date From` / `Date To` (and optional type/mode filters) and click **Export PDF** or **Export CSV** | Generate a clean, shareable A4 PDF report or spreadsheet backup |
 
-## প্রথম লেনদেন যোগ করুন
+---
 
-1. প্রথমবার **Set up your account** থেকে ইমেইল ও অন্তত ৬ অক্ষরের পাসওয়ার্ড দিন। একই ট্যাবে রিফ্রেশ করলে লগইন থাকে।
-2. **Add transaction** চাপুন। মোবাইলে বাটনটির নাম **Add**। ড্যাশবোর্ডের ওপরেই ফর্ম খুলবে।
-3. **Amount**-এ শূন্যের চেয়ে বড় অঙ্ক লিখুন। প্রথমে **Debit** নির্বাচিত থাকে। টাকা পেলে **Credit** বাছুন। খরচের আগে মাইনাস চিহ্ন দেওয়ার প্রয়োজন নেই।
-4. স্থানীয় তারিখ ও সময় আগে থেকেই বসানো থাকে। প্রয়োজনে **Today**, **Yesterday** বা **Now** ব্যবহার করুন। ঘণ্টা ও মিনিট বদলানোর সময় AM/PM দেখে নিন।
-5. **Optional details** খুলে Cash বা Online, কার সঙ্গে লেনদেন হয়েছে, Reference ID ও Remarks যোগ করতে পারেন। আগে ব্যবহৃত নাম টাইপ করলে পরামর্শ পাওয়া যায়। পেমেন্ট পদ্ধতি বাদ দিলে তালিকায় “—” দেখাবে। এমন লেনদেন Cash বা Online ফিল্টারে আসবে না।
-6. **Save transaction** চাপুন। ডায়ালগ বন্ধ হলে তালিকা ও মোট হিসাব আপডেট হবে। নতুন লেনদেন দেখা না গেলে সক্রিয় ফিল্টার ও সার্চ পরীক্ষা করুন।
+## Key Features
 
-## লেনদেন খুঁজুন ও যাচাই করুন
+- **Real-Time Summary Dashboard**:
+  - Displays **Total Credit** (Money Received), **Total Debit** (Money Paid), and **Total Amount / Current Balance** (`Total Credit − Total Debit`).
+  - Automatically recalculates totals based on the currently active filters.
+- **Validated & Compact Transaction Form**:
+  - Radio button selectors for **Transaction Type** (`Debit (Paid)` / `Credit (Received)`) and **Payment Mode** (`Cash` / `Online`).
+  - Clear mandatory indicators (`*`) for required fields (`Transaction Type`, `Date`, `Time`, `Payment Mode`, `Amount`) while keeping `Reference ID`, `Paid to / Received from`, and `Remarks` optional.
+  - Inline error messages, red input highlighting, and a shake animation when submitting invalid or missing required data.
+  - **Dynamic User Label & Searchable Dropdown**: Automatically switches label between **Paid to** (for Debit) and **Received from** (for Credit), and suggests existing users from your history with keyboard navigation (`↑`, `↓`, `Enter`, `Esc`).
+- **Compact Transaction Cards**:
+  - Clean card layout showing **Debit** (with an outgoing arrow icon) and **Credit** (with an incoming arrow icon), payment mode badge, amount, optional counterparty/remarks/reference ID, timestamp, and a confirmation-protected **Delete** action.
+  - Infinite-scroll loading (15 transactions at a time) for smooth performance with large histories.
+- **Multi-Criteria Filtering & Smart Search**:
+  - Filter by `Date From`, `Date To`, `Type` (`All` / `Credit` / `Debit`), `Payment Mode` (`All` / `Cash` / `Online`), and keyword search across `Ref ID`, `User`, `Remarks`, and `UUID`.
+- **Data Backup & Reporting**:
+  - **Export CSV** & **Import CSV** for portable backups and migrating records across browsers.
+  - **Export PDF** to generate a formatted A4 report containing summary totals and a structured transaction table.
+- **Light & Dark Mode + Local Account Lock**:
+  - Toggle between Light and Dark themes (persisted in `localStorage`).
+  - Client-side login screen to gate access on the current browser session.
 
-- **Search** দিয়ে নাম, লেনদেনের UUID, Reference ID বা মন্তব্য খুঁজুন।
-- **Filters** থেকে তারিখ, লেনদেনের ধরন ও পেমেন্ট পদ্ধতি একসঙ্গে বাছতে পারেন। Last 7 days-এর মধ্যে আজও অন্তর্ভুক্ত। নির্দিষ্ট ফিল্টারের × চাপলে শুধু সেটি সরবে। **Clear all** সার্চও মুছে দেয়।
-- **Activity** তালিকায় প্রথমে সাম্প্রতিক লেনদেন দেখা যায়। ডেস্কটপে Date বা Amount চাপুন। মোবাইলে **Newest first** মেনু থেকে ক্রম বদলান।
-- সারি খুললে বিস্তারিত তথ্য দেখবেন। ভুল এন্ট্রি সংশোধনের জন্য বর্তমানে **Delete** নিশ্চিত করে সঠিক তথ্য দিয়ে নতুন এন্ট্রি করতে হয়। মুছে ফেলার পর Undo নেই।
-- হেডারের চাঁদ বা সূর্য আইকন দিয়ে থিম বদলান। পরেরবারও একই ব্রাউজারে পছন্দটি থাকবে।
+---
 
-## ডেটা সংরক্ষণ ও ব্যাকআপ
+## How It Helps Users
 
-লেনদেন ও অ্যাকাউন্টের তথ্য এই ব্রাউজারের IndexedDB-তে থাকে। অন্য ডিভাইস, ব্রাউজার প্রোফাইল বা ওয়েব ঠিকানায় স্বয়ংক্রিয়ভাবে সিঙ্ক হয় না। সাইটের ডেটা মুছলে স্থানীয় হিসাব হারাতে পারেন।
+1. **Zero Setup & Offline-Ready**: Works directly in the browser with no backend server or external account required—your data stays private on your device.
+2. **Faster Data Entry**: Pre-filled current date and time, one-click radio buttons, optional non-essential fields, and instant user suggestions reduce repetitive typing.
+3. **Fewer Mistakes**: Immediate visual validation (red borders, shake feedback, and clear messages) prevents incomplete or invalid amounts from being saved, while a delete confirmation modal prevents accidental removals.
+4. **Instant Clarity**: Visual color coding (green for Credit, red for Debit) with directional arrow icons and live filtered summaries make it easy to understand cash flow at a glance.
 
-**সম্পূর্ণ ব্যাকআপ নিতে আগে সার্চ ও সব ফিল্টার সরান।** ডেস্কটপে **Import / Export** বা মোবাইলে **•••** খুলে **Export CSV** বাছুন। CSV ও PDF দুটোতেই বর্তমান ফিল্টারের সঙ্গে মেলা সব লেনদেন যায়। ফাইলের কপি আলাদা জায়গায় রাখুন। CSV-তে লগইনের তথ্য থাকে না।
+---
 
-অন্য ব্রাউজারে হিসাব নিতে সেখানে সেটআপ শেষ করে **Import CSV** বাছুন। একই UUID আবার ইমপোর্ট করলে পুরোনো এন্ট্রি প্রতিস্থাপিত হবে। আলাদা UUID-তে একই লেনদেন দিলে দুবার গণনা হবে।
+## Techniques & Tech Stack
 
-### CSV নমুনা
-
-```csv
-uuid,date,time,paymentMode,type,amount,counterparty,remarks,refId
-67b1a6d3-b3da-428a-a6a1-274ae4fce3b1,2026-12-27,14:05,online,credit,1200.00,Ananya,Invoice payment,INV-42
-c5649c7f-5102-4162-a9ca-0305d43e9883,2026-12-27,18:30,cash,debit,450.00,Market,Groceries,
-```
-
-কলামের নাম নমুনার মতো রাখুন। `uuid`, `date` (YYYY-MM-DD), `time` (২৪ ঘণ্টার HH:mm), `type` (credit বা debit) এবং `amount` আবশ্যক। অঙ্কে ₹ বা হাজারের কমা দেবেন না। প্রয়োজনীয় ঘর খালি থাকলে ইমপোর্টের সময় সারিটি বাদ পড়ে। ইমপোর্ট শেষে লেনদেনের সংখ্যা ও মোট অঙ্ক মিলিয়ে নিন।
-
-### লগইনের সীমাবদ্ধতা
-
-বর্তমান লগইন ব্রাউজারেই চলে। কোডে পাসওয়ার্ড Base64-এ সংরক্ষিত হয়, যা সহজেই মূল লেখায় ফেরানো যায়। অন্য সেবার পাসওয়ার্ড এখানে পুনর্ব্যবহার করবেন না। শেয়ার করা ডিভাইসে সংবেদনশীল হিসাব রাখার জন্য এই লগইনের ওপর নির্ভর করবেন না। লগআউট করলে বর্তমান ট্যাবের সেশন শেষ হয়, স্থানীয় লেনদেন থেকে যায়।
-
-## কীভাবে তৈরি হয়েছে
-
-| প্রযুক্তি বা কৌশল | অ্যাপে ভূমিকা |
+| Technology / Technique | Role in the Application |
 | --- | --- |
-| React 19 ও TypeScript | ড্যাশবোর্ড, ফর্ম ও তালিকার কম্পোনেন্ট এবং লেনদেনের ডেটার ধরন নির্ধারণ |
-| React Hook Form | ইনপুট যাচাই ও ঐচ্ছিক অংশ ভাঁজ করলেও লেখা তথ্য ধরে রাখা |
-| IndexedDB ও UUID | প্রতিটি লেনদেন আলাদা আইডিতে স্থানীয়ভাবে সংরক্ষণ ও খুঁজে বের করা |
-| sessionStorage ও localStorage | যথাক্রমে ট্যাবের লগইন সেশন ও থিমের পছন্দ রাখা |
-| React useMemo ও IntersectionObserver | ফিল্টার ও সাজানোর ফল সংরক্ষণ এবং স্ক্রল করলে ১৫টি করে অতিরিক্ত সারি দেখানো |
-| Tailwind CSS, CSS Grid ও Lucide React | স্ক্রিনের মাপ অনুযায়ী লেআউট, আইকন ও লাইট/ডার্ক থিম |
-| Web Animations API, CSS ও View Transitions | তালিকার সারি সরানো, অঙ্কের পরিবর্তন এবং থিম বদলের অ্যানিমেশন |
-| Papa Parse ও jsPDF | CSV পড়া ও ফিল্টার অনুযায়ী A4 PDF রিপোর্ট তৈরি। PDF মডিউলটি এক্সপোর্টের সময় অ্যাপ থেকেই লোড হয় |
-| Vite 7 | লোকাল ডেভেলপমেন্ট সার্ভার ও প্রোডাকশন বিল্ড |
+| **React 19 & TypeScript** | Modular, type-safe UI components (`TransactionForm`, `SummaryWidget`, `FilterControls`, `TransactionList`, `LoginScreen`, `ConfirmModal`) |
+| **React Hook Form** | Form state management, custom validation rules, and error handling without unnecessary re-renders |
+| **React Portal (`createPortal`)** | Renders the searchable user suggestion dropdown at `document.body` with `fixed` positioning so it never clips inside parent containers |
+| **Tailwind CSS & Lucide React** | Responsive grid layouts, dark mode (`class` strategy), and crisp UI icons (`ArrowUpRight`, `ArrowDownLeft`, `Search`, etc.) |
+| **Custom CSS Keyframes (`@keyframes shake`)** | Smooth horizontal shake animation on invalid form submission |
+| **IndexedDB (`TransactionDB`) & UUID** | Client-side persistent storage with indexed fields (`date`, `time`, `type`, `paymentMode`, `counterparty`, `remarks`, `refId`) |
+| **IntersectionObserver** | Incremental lazy-loading of transaction cards as the user scrolls |
+| **PapaParse** | Fast client-side CSV parsing and serialization for import/export |
+| **jsPDF & jsPDF-AutoTable** | Dynamically loaded A4 PDF report generation |
+| **Vite 7** | Fast local development server and optimized production bundling |
 
-## লোকালি চালানো
+---
 
-Node.js 20.19 বা পরবর্তী 20.x, অথবা 22.12 বা তার পরবর্তী সংস্করণ এবং npm ব্যবহার করুন। প্রজেক্ট ফোল্ডারে চালান।
+## Running Locally
+
+Requires **Node.js** (20.19+ or 22.12+) and **npm**.
 
 ```sh
-npm ci
+npm install
 npm run dev
 ```
 
-টার্মিনালে দেখানো লোকাল URL ব্রাউজারে খুলুন। আগের ডেটা দেখতে একই ব্রাউজার প্রোফাইল, হোস্ট ও পোর্ট ব্যবহার করুন।
+### Available Scripts
 
-| কমান্ড | কাজ |
+| Command | Description |
 | --- | --- |
-| `npm run lint` | ESLint দিয়ে কোড পরীক্ষা |
-| `npm run build` | TypeScript পরীক্ষা করে `dist/`-এ প্রোডাকশন বিল্ড তৈরি |
-| `npm run preview` | তৈরি বিল্ড লোকালি দেখা |
+| `npm run dev` | Start the Vite local development server |
+| `npm run build` | Type-check with TypeScript and build production assets to `dist/` |
+| `npm run lint` | Run ESLint across the project |
+| `npm run preview` | Preview the production build locally |
 
-অ্যাপের মূল লজিক [src/App.tsx](src/App.tsx), স্টাইল [src/index.css](src/index.css) এবং কমান্ড ও ডিপেন্ডেন্সি [package.json](package.json)-এ রয়েছে।
+---
+
+## Project Structure
+
+- [src/App.tsx](src/App.tsx) — Core application logic, IndexedDB wrapper, dashboard widgets, form, filters, and transaction list.
+- [src/index.css](src/index.css) — Tailwind directives and custom `@keyframes shake` animation.
+- [package.json](package.json) — Dependencies and npm scripts.
