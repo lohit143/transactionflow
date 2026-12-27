@@ -1068,55 +1068,6 @@ function PasswordField({label, name, login = false}: {label: string; name: strin
   );
 }
 
-function WalletArt() {
-  return (
-    <svg className="wallet-art" viewBox="0 0 420 260" fill="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="leather" x2=".85" y2="1">
-          <stop stopColor="#498bff"/><stop offset="1" stopColor="#1747b6"/>
-        </linearGradient>
-        <linearGradient id="coin" x2=".55" y2="1">
-          <stop stopColor="#fff1a8"/><stop offset="1" stopColor="#ffb639"/>
-        </linearGradient>
-      </defs>
-      <g stroke="currentColor">
-        <ellipse cx="210" cy="137" rx="193" ry="76" transform="rotate(-14 210 137)" strokeDasharray="4 6"/>
-        <circle cx="210" cy="135" r="119"/><circle cx="210" cy="135" r="99"/>
-      </g>
-      <g transform="rotate(-7 210 150)">
-        <rect x="111" y="82" width="189" height="136" rx="19" fill="#102e6b"/>
-        <g transform="rotate(-14 189 111)">
-          <rect x="135" y="48" width="130" height="79" rx="9" fill="#31b890"/>
-          <rect x="139" y="43" width="130" height="79" rx="9" fill="#87efd1"/>
-          <rect x="147" y="51" width="114" height="63" rx="6" stroke="#36b390" strokeWidth="2"/>
-          <circle cx="204" cy="82" r="22" fill="#36b390"/>
-          <path d="M195 69h18m-18 7h18m-13-7c14 0 14 14 0 14h-4l13 13" stroke="white" strokeWidth="3" strokeLinecap="round"/>
-        </g>
-        <g transform="rotate(16 250 104)">
-          <rect x="177" y="66" width="117" height="72" rx="9" fill="#eef6ff"/>
-          <path d="M177 79h117v13H177z" fill="#769ce2"/>
-        </g>
-        <rect x="111" y="100" width="193" height="126" rx="18" fill="#133c98"/>
-        <rect x="111" y="95" width="193" height="126" rx="18" fill="url(#leather)"/>
-        <rect x="119" y="103" width="177" height="110" rx="13" stroke="#a8ccff" strokeDasharray="4 4"/>
-        <path d="M140 131h43l-11 7h-32zm15 10h9l-7 20h-9zm11 0h13l-15 7z" fill="#e0eeff"/>
-        <path d="M260 140h47a7 7 0 017 7v27a7 7 0 01-7 7h-47a20.5 20.5 0 010-41" fill="#112f70" stroke="#678ee4"/>
-        <circle cx="261" cy="160" r="8" fill="url(#coin)"/>
-      </g>
-      {[[101,192,32],[318,68,22]].map(([x,y,r], index) => (
-        <g key={x} transform={`translate(${x} ${y}) scale(${r / 32})`}>
-          <g className={index === 0 ? 'wallet-coin' : 'wallet-coin small-coin'}>
-            <circle cy="4" r="32" fill="#d7861b"/><circle r="32" fill="url(#coin)"/>
-            <circle r="26" stroke="#e39728" strokeWidth="2"/>
-            <path d="M-10-13h20m-20 7h20m-15-7c15 0 15 15 0 15h-4L6 16" stroke="#a85a10" strokeWidth="3.5" strokeLinecap="round"/>
-          </g>
-        </g>
-      ))}
-      <path d="M81 70v20M71 80h20m239 99v16m-8-8h16" stroke="#6299ff" strokeWidth="4" strokeLinecap="round"/>
-    </svg>
-  );
-}
-
 function LoginScreen({ onLogin, onSetPassword, hasPassword, isDarkMode, toggleDarkMode }: LoginScreenProps) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1142,6 +1093,7 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword, isDarkMode, toggleDa
 
   return (
     <main className="flow auth-screen">
+      <div className="bloom-scene" aria-hidden="true"><i/><i/></div>
       <div className="auth-brand">
         <img src="./transactionflow-logo.png" alt="" width="34" height="34"/>
         Transaction Flow
@@ -1151,10 +1103,6 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword, isDarkMode, toggleDa
         </button>
       </div>
       <div className="auth-layout">
-        <div className="auth-intro">
-          <WalletArt/>
-          <p>Track money in and out.</p>
-        </div>
         <section className="auth-panel" aria-labelledby="auth-title">
         <form onSubmit={submit} onChange={() => setError('')}>
           <div>
