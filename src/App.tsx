@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { v4 as uuidv4 } from 'uuid';
 import { Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, Clock3, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Banknote, Smartphone, Check, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, LogOut, Eye, EyeOff, FileText, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
+import { emailError, passwordError, hashPassword, verifyPassword, sessionDigest } from './auth';
 import Papa from 'papaparse';
 
 export type TransactionType = 'credit' | 'debit';
@@ -85,11 +86,10 @@ export interface LoginScreenProps {
   toggleDarkMode: React.MouseEventHandler<HTMLButtonElement>;
 }
 
-export interface ConfirmModalProps {
-  message: string;
-  onConfirm: () => void;
+interface ConfirmModalProps {
+  transaction: Transaction;
+  onConfirm: () => Promise<void>;
   onCancel: () => void;
-  isOpen: boolean;
 }
 
 // --- Database Utility (IndexedDB) ---
@@ -131,6 +131,23 @@ const openDB = (): Promise<IDBDatabase> => {
     };
   });
 };
+
+// Add both records atomically. A stale setup tab must never overwrite an account.
+async function createAccount(email: string, hash: string) {
+  const connection = await openDB();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = connection.transaction(CONFIG_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(CONFIG_STORE_NAME);
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      store.add({ key: 'email', value: email });
+      store.add({ key: 'passwordHash', value: hash });
+    });
+  } finally {
+    connection.close();
+  }
+}
 
 const db = {
   async get<T = DBValue>(storeName: string, key: string): Promise<T | undefined> {
@@ -226,42 +243,64 @@ const Tooltip: React.FC<TooltipProps> = ({ text, children }) => (
   </div>
 );
 
-const ConfirmModal: React.FC<ConfirmModalProps> = ({ isOpen, message, onConfirm, onCancel }) => {
-  if (!isOpen) return null;
+function ConfirmModal({ transaction: tx, onConfirm, onCancel }: ConfirmModalProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const debit = tx.type === 'debit';
+
+  useLayoutEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+
+  async function remove() {
+    if (pending) return;
+    setPending(true);
+    setFailed(false);
+    try {
+      await onConfirm();
+    } catch {
+      setPending(false);
+      setFailed(true);
+    }
+  }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm bg-opacity-50">
-      <div className="bg-white dark:bg-gray-800 rounded-xl p-6 max-w-sm w-full shadow-2xl">
-        <div className='flex justify-center mb-4 gap-4'>
-          <svg className='size-10 text-amber-600' viewBox="0 0 512 512" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlnsXlink="http://www.w3.org/1999/xlink">
-            <g id="Page-1" stroke="none" stroke-width="1" fill="none" fillRule="evenodd">
-              <g id="add" fill="currentColor" transform="translate(32.000000, 42.666667)">
-                <path d="M246.312928,5.62892705 C252.927596,9.40873724 258.409564,14.8907053 262.189374,21.5053731 L444.667042,340.84129 C456.358134,361.300701 449.250007,387.363834 428.790595,399.054926 C422.34376,402.738832 415.04715,404.676552 407.622001,404.676552 L42.6666667,404.676552 C19.1025173,404.676552 7.10542736e-15,385.574034 7.10542736e-15,362.009885 C7.10542736e-15,354.584736 1.93772021,347.288125 5.62162594,340.84129 L188.099293,21.5053731 C199.790385,1.04596203 225.853517,-6.06216498 246.312928,5.62892705 Z M224,272 C208.761905,272 197.333333,283.264 197.333333,298.282667 C197.333333,313.984 208.415584,325.248 224,325.248 C239.238095,325.248 250.666667,313.984 250.666667,298.624 C250.666667,283.264 239.238095,272 224,272 Z M245.333333,106.666667 L202.666667,106.666667 L202.666667,234.666667 L245.333333,234.666667 L245.333333,106.666667 Z" id="Combined-Shape">
-
-                </path>
-              </g>
-            </g>
-          </svg>
-          <p className="text-gray-900 dark:text-gray-100 mb-6">{message}</p>
+    <dialog className="new-dialog delete-dialog" ref={dialog} aria-labelledby="delete-title"
+      aria-describedby="delete-warning delete-summary"
+      onCancel={event => {
+        event.preventDefault();
+        if (!pending) onCancel();
+      }}
+      onClick={event => {
+        if (event.target === event.currentTarget && !pending) onCancel();
+      }}>
+      <div className="delete-body">
+        <div className="delete-heading">
+          <span><Trash2 size={21} aria-hidden="true"/></span>
+          <div>
+            <h2 id="delete-title">Delete transaction?</h2>
+            <p id="delete-warning">This action can’t be undone.</p>
+          </div>
         </div>
-        <div className="flex space-x-2">
-          <button
-            onClick={onCancel}
-            className="px-4 py-2 rounded-xl bg-gray-300 dark:bg-gray-700 text-gray-800 dark:text-gray-200 hover:bg-gray-400 dark:hover:bg-gray-600 transition font-semibold"
-          >
-            No, Cancel
-          </button>
-          <button
-            onClick={onConfirm}
-            className="flex-1 flex gap-1 items-center justify-center px-4 py-2 rounded-xl bg-red-600 text-white hover:bg-red-700 transition font-semibold"
-          >
-            Yes, Delete
-          </button>
+        <div id="delete-summary">
+          <div>
+            <strong>{tx.counterparty || (debit ? 'Money paid' : 'Money received')}</strong>
+            <p>{displayDate(tx.date)} · {displayTime(tx.time)}</p>
+          </div>
+          <strong>{debit ? '−' : '+'}{formatCurrency(tx.amount)}</strong>
+        </div>
+        {failed && <p role="alert">Couldn’t delete this transaction. Please try again.</p>}
+        <div className="delete-actions">
+          <button type="button" disabled={pending} onClick={onCancel}>Cancel</button>
+          <button type="button" disabled={pending} onClick={remove}>{pending ? 'Deleting…' : 'Delete'}</button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
-};
+}
 
 function FlowLines() {
   return (
@@ -857,9 +896,7 @@ const TransactionList: React.FC<TransactionListProps> = ({ transactions, loading
   }
 
   const [visibleCount, setVisibleCount] = useState(15);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
-  const deleting = useRef(false);
+  const [selected, setSelected] = useState<Transaction | null>(null);
   const rows = useRef<HTMLDivElement>(null);
   const positions = useRef(new Map<string, number>());
   useLayoutEffect(() => {
@@ -906,43 +943,20 @@ const TransactionList: React.FC<TransactionListProps> = ({ transactions, loading
     [loading, visibleCount, transactions.length]
   );
 
-  // Instead of deleting immediately, open the confirmation modal
-  const confirmDelete = (uuid: string) => {
-    setSelectedId(uuid);
-    setIsConfirmOpen(true);
-  };
-
-  // Called when user confirms deletion in modal
   const handleDeleteConfirmed = async () => {
-    if (!selectedId || deleting.current) return;
-    deleting.current = true;
-    try {
-      await db.deleteTransaction(selectedId);
-      setIsConfirmOpen(false);
-      const row = rows.current?.querySelector<HTMLElement>('[data-row="' + CSS.escape(selectedId) + '"]');
-      if (row && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        await row.animate(
-          [{ opacity: 1 }, { opacity: 0, transform: 'translateX(12px)' }],
-          { duration: 150, easing: 'ease-in', fill: 'forwards' }
-        ).finished.catch(() => {});
-      }
-      setExpandedId(null);
-      onDeleteCompleted(selectedId);
-      setSelectedId(null);
-    } catch (error) {
-      console.error("Failed to delete transaction:", error);
-      alert('Could not delete the transaction. Please try again.');
-      setIsConfirmOpen(false);
-      setSelectedId(null);
-    } finally {
-      deleting.current = false;
+    if (!selected) return;
+    const id = selected.uuid;
+    await db.deleteTransaction(id);
+    const row = rows.current?.querySelector<HTMLElement>('[data-row="' + CSS.escape(id) + '"]');
+    setSelected(null);
+    if (row && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      await row.animate(
+        [{ opacity: 1 }, { opacity: 0, transform: 'translateX(12px)' }],
+        { duration: 150, easing: 'ease-in', fill: 'forwards' }
+      ).finished.catch(() => {});
     }
-  };
-
-  const cancelDelete = () => {
-    if (deleting.current) return;
-    setIsConfirmOpen(false);
-    setSelectedId(null);
+    setExpandedId(current => current === id ? null : current);
+    onDeleteCompleted(id);
   };
 
   if (loading) {
@@ -1015,7 +1029,7 @@ const TransactionList: React.FC<TransactionListProps> = ({ transactions, loading
                     {tx.refId && <div><dt>Reference ID</dt><dd>{tx.refId}</dd></div>}
                     {tx.remarks && <div><dt>Remarks</dt><dd>{tx.remarks}</dd></div>}
                   </dl>
-                  <button type="button" aria-label="Delete transaction" onClick={() => confirmDelete(tx.uuid)}>
+                  <button type="button" aria-label="Delete transaction" onClick={() => setSelected(tx)}>
                     <Trash2 size={15}/>Delete
                   </button>
                 </div>
@@ -1036,19 +1050,15 @@ const TransactionList: React.FC<TransactionListProps> = ({ transactions, loading
       )}
 
       {/* Confirmation Modal */}
-      <ConfirmModal
-        isOpen={isConfirmOpen}
-        message="Are you sure you want to delete this transaction?"
-        onConfirm={handleDeleteConfirmed}
-        onCancel={cancelDelete}
-      />
+      {selected && <ConfirmModal transaction={selected} onConfirm={handleDeleteConfirmed}
+        onCancel={() => setSelected(null)}/>}
     </div>
   );
 };
 
 const sessionKey = 'transactionFlow.session';
 
-function PasswordField({label, name, login = false}: {label: string; name: string; login?: boolean}) {
+function PasswordField({label, name, login = false, error}: {label: string; name: string; login?: boolean; error?: string}) {
   const [visible, setVisible] = useState(false);
   return (
     <div>
@@ -1058,18 +1068,58 @@ function PasswordField({label, name, login = false}: {label: string; name: strin
         <input id={name} name={name} type={visible ? 'text' : 'password'} required
           placeholder={login ? 'Enter your password' : name === 'confirm' ? 'Re-enter your password' : 'Create a password'}
           autoComplete={login ? 'current-password' : 'new-password'}
-          aria-describedby={!login && name === 'password' ? 'password-help' : undefined}/>
+          aria-invalid={!!error} aria-describedby={error ? name + '-error' : !login && name === 'password' ? 'password-help' : undefined}/>
         <button type="button" aria-label={(visible ? 'Hide ' : 'Show ') + label.toLowerCase()}
           onClick={() => setVisible(!visible)}>
           {visible ? <EyeOff size={18}/> : <Eye size={18}/>}
         </button>
       </div>
+      {error && <p id={name + '-error'} role="alert">{error}</p>}
+    </div>
+  );
+}
+
+// Fixed positions keep the scene stable while typing and switching themes.
+const lights = [
+  [4, 43], [10, 64], [20, 37], [26, 59], [31, 82], [13, 87],
+  [40, 91], [55, 86], [68, 72], [75, 46], [89, 35], [95, 57], [86, 83], [97, 92],
+];
+// Flower heads in the two matching photos, measured as percentages of the scene.
+// Each patch pivots below its centre, with a delayed gust travelling left to right.
+const flowerPatches = [
+  [3, 56, 8, 15], [7, 70, 14, 17], [16, 77, 14, 13], [23, 85, 14, 15],
+  [30, 76, 10, 12], [36, 85, 13, 14], [45, 94, 15, 13], [56, 91, 13, 14],
+  [64, 82, 13, 15], [70, 73, 10, 12], [77, 82, 14, 14], [86, 89, 15, 15],
+  [94, 77, 11, 14], [97, 58, 6, 16],
+];
+
+function BloomScene() {
+  return (
+    <div className="bloom-scene" aria-hidden="true">
+      <i/><i/>
+      {lights.map(([x, y], index) => (
+        <span key={x} className="firefly" style={{
+          left: x + '%', top: y + '%',
+          animationDuration: (10 + index % 7) + 's, ' + (3.6 + index % 4) + 's',
+          animationDelay: -index * 2.3 + 's, ' + -index * 1.7 + 's',
+        }}/>
+      ))}
+      {flowerPatches.map(([x, y, width, height]) => (
+        <span key={'patch-' + x} className="bloom-patch" style={{
+          left: (x - width / 2) + '%', top: (y - height / 2) + '%',
+          width: width + '%', height: height + '%',
+          backgroundPosition: (x - width / 2) / (100 - width) * 100 + '% ' +
+            (y - height / 2) / (100 - height) * 100 + '%',
+          animationDelay: (x * .026 - 6) + 's',
+        }}/>
+      ))}
     </div>
   );
 }
 
 function LoginScreen({ onLogin, onSetPassword, hasPassword, isDarkMode, toggleDarkMode }: LoginScreenProps) {
   const [error, setError] = useState('');
+  const [issues, setIssues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -1078,14 +1128,25 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword, isDarkMode, toggleDa
     const data = new FormData(event.currentTarget);
     const email = String(data.get('email')).trim();
     const password = String(data.get('password'));
-    if (!hasPassword && password.length < 6) return setError('Use at least 6 characters.');
-    if (!hasPassword && password !== data.get('confirm')) return setError('Passwords do not match.');
+    const form = event.currentTarget;
+    const fields = {
+      email: emailError(email, hasPassword) || (form.querySelector<HTMLInputElement>('#email')?.validity.typeMismatch ? 'Enter a valid email address.' : ''),
+      password: passwordError(password, email, hasPassword),
+      confirm: !hasPassword && password !== data.get('confirm') ? 'Passwords do not match.' : '',
+    };
+    setIssues(fields);
+    const first = Object.entries(fields).find(([, message]) => message);
+    if (first) {
+      form.querySelector<HTMLInputElement>('#' + first[0])?.focus();
+      return;
+    }
+    if (!window.crypto?.subtle) return setError('Open this app over HTTPS or localhost to continue.');
     setBusy(true);
     try {
       if (!hasPassword) await onSetPassword(email, password);
       else if (!await onLogin(email, password)) setError('Incorrect email or password. Try again.');
     } catch {
-      setError('Could not complete this request. Please try again.');
+      setError('Could not access your local account. Reload the page and try again.');
     } finally {
       setBusy(false);
     }
@@ -1093,7 +1154,7 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword, isDarkMode, toggleDa
 
   return (
     <main className="flow auth-screen">
-      <div className="bloom-scene" aria-hidden="true"><i/><i/></div>
+      <BloomScene/>
       <div className="auth-brand">
         <img src="./transactionflow-logo.png" alt="" width="34" height="34"/>
         Transaction Flow
@@ -1104,7 +1165,11 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword, isDarkMode, toggleDa
       </div>
       <div className="auth-layout">
         <section className="auth-panel" aria-labelledby="auth-title">
-        <form onSubmit={submit} onChange={() => setError('')}>
+        <form noValidate onSubmit={submit} onChange={event => {
+          setError('');
+          const name = (event.target as HTMLInputElement).name;
+          setIssues(prev => ({...prev, [name]: '', ...(name === 'password' ? {confirm: ''} : {})}));
+        }}>
           <div>
             <h1 id="auth-title">{hasPassword ? 'Welcome back' : 'Set up your account'}</h1>
             <p>{hasPassword ? 'Sign in to view your transactions.' : 'Choose an email and password for this browser.'}</p>
@@ -1113,14 +1178,16 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword, isDarkMode, toggleDa
             <label htmlFor="email">Email address</label>
             <div className="secret-field">
               <Mail size={17} aria-hidden="true"/>
-              <input id="email" name="email" type="email" autoComplete="username" placeholder="you@example.com" required/>
+              <input id="email" name="email" type="email" autoComplete="username" placeholder="you@example.com" required autoCapitalize="none" spellCheck={false}
+                aria-invalid={!!issues.email} aria-describedby={issues.email ? "email-error" : undefined}/>
             </div>
+            {issues.email && <p role="alert" id="email-error">{issues.email}</p>}
           </div>
           <div>
-            <PasswordField label={hasPassword ? 'Password' : 'Create password'} name="password" login={hasPassword}/>
-            {!hasPassword && <small id="password-help">Use at least 6 characters.</small>}
+            <PasswordField label={hasPassword ? 'Password' : 'Create password'} name="password" error={issues.password} login={hasPassword}/>
+            {!hasPassword && !issues.password && <small id="password-help">Use 15 to 128 characters. Try several unrelated words.</small>}
           </div>
-          {!hasPassword && <PasswordField label="Confirm password" name="confirm"/>}
+          {!hasPassword && <PasswordField label="Confirm password" name="confirm" error={issues.confirm}/>}
           {error && <p role="alert">{error}</p>}
           <button type="submit" disabled={busy}>
             {busy ? 'Please wait…' : hasPassword ? 'Sign in' : 'Set password'} <ArrowRight size={18}/>
@@ -1165,7 +1232,9 @@ export default function App() {
         ]);
         if (!active) return;
         const token = sessionStorage.getItem(sessionKey);
-        setIsAuthenticated(Boolean(credential && token && token === session?.value));
+        const restored = credential && token && crypto.subtle && (await sessionDigest(token)) === session?.value;
+        if (!active) return;
+        setIsAuthenticated(Boolean(restored));
         setHasPassword(Boolean(credential));
       } catch {
         if (active) setAuthError(true);
@@ -1275,39 +1344,32 @@ export default function App() {
     setAllTransactions(prev => prev.filter(tx => tx.uuid !== deletedUuid));
   };
 
-  const startSession = async (newAccount = false) => {
-    const existing = newAccount ? undefined : await db.get<ConfigItem>(CONFIG_STORE_NAME, sessionKey);
-    const saved = typeof existing?.value === 'string' ? existing.value : '';
-    const token = saved || uuidv4();
-    if (!saved) await db.set(CONFIG_STORE_NAME, { key: sessionKey, value: token });
+  const startSession = async () => {
+    const token = uuidv4();
+    await db.set(CONFIG_STORE_NAME, { key: sessionKey, value: await sessionDigest(token) });
     sessionStorage.setItem(sessionKey, token);
     setIsAuthenticated(true);
   };
 
-  const handleSetPassword: (email: string, newPassword: string) => Promise<void> = async (email, password) => {
-    // In a real app, use a proper hashing library like bcrypt.
-    // For this client-side example, a simple approach is used.
-    const hash = btoa(password); // Simple encoding, not true hashing
-    await db.set(CONFIG_STORE_NAME, { key: 'email', value: email });
-    await db.set(CONFIG_STORE_NAME, { key: 'passwordHash', value: hash });
+  const handleSetPassword = async (email: string, password: string) => {
+    await createAccount(email.toLowerCase(), await hashPassword(password));
     setHasPassword(true);
-    await startSession(true);
+    await startSession();
   };
 
   const handleLogin = async (email: string, password: string) => {
-    const storedEmail = await db.get(CONFIG_STORE_NAME, 'email');
-    const storedHash = await db.get(CONFIG_STORE_NAME, 'passwordHash');
-
-    const hash = btoa(password);
-
-    if (storedEmail && 'value' in storedEmail && storedHash && 'value' in storedHash) {
-      if (storedEmail.value === email && storedHash.value === hash) {
-        await startSession();
-        return true;
-      }
+    const [account, credential] = await Promise.all([
+      db.get<ConfigItem>(CONFIG_STORE_NAME, 'email'),
+      db.get<ConfigItem>(CONFIG_STORE_NAME, 'passwordHash'),
+    ]);
+    if (typeof credential?.value !== 'string' || typeof account?.value !== 'string') return false;
+    const valid = await verifyPassword(password, credential.value);
+    if (!valid || email.toLowerCase() !== account.value.toLowerCase()) return false;
+    if (!credential.value.includes('$')) {
+      await db.set(CONFIG_STORE_NAME, {key: 'passwordHash', value: await hashPassword(password)});
     }
-
-    return false;
+    await startSession();
+    return true;
   };
 
   const handleLogout = () => {

@@ -1,5 +1,11 @@
 # Transaction Flow
 
+## Local sign-in
+
+Use HTTPS or localhost. New accounts require an email address and a password of 15–128 characters. Spaces and Unicode are supported. Use a unique passphrase. Existing accounts can still sign in with their original password. The first successful sign-in replaces the legacy Base64 record with a salted PBKDF2-HMAC-SHA-256 verifier (600,000 iterations).
+
+Sign-in is a local browser lock. It does not verify email ownership or encrypt transaction records. Anyone with access to the browser profile may be able to read or modify local data. After this update, sign in again to refresh your session.
+
 **Transaction Flow** is a lightweight, offline-first personal and small-business finance tracker built for managing daily income (**Credit**) and expenses (**Debit**) in Indian Rupees (`₹`). It provides an instant overview of total money received, total money paid, and current net balance, along with smart filtering, searchable entries, and CSV/PDF reporting—all stored locally in your browser.
 
 ---
