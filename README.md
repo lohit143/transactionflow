@@ -1,69 +1,87 @@
-# React + TypeScript + Vite
+# Transaction Flow
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Transaction Flow দিয়ে ভারতীয় রুপিতে (₹) দৈনন্দিন আয় ও খরচের হিসাব রাখা যায়। টাকা পেলে **Credit**, আর টাকা দিলে **Debit** হিসেবে লিখুন। ড্যাশবোর্ডে দেখা যাবে মোট কত টাকা এসেছে, কত গেছে এবং দুইয়ের পার্থক্য কত।
 
-Currently, two official plugins are available:
+**Net balance = Total credit − Total debit**। যেমন, ₹১,২০০ পেলে আর ₹৪৫০ খরচ করলে ব্যালেন্স হবে ₹৭৫০। শুধু Debit ফিল্টার করলে একই জায়গায় দেখাবে −₹৪৫০। ফিল্টার চালু থাকলে হিসাব শুধু মিলে যাওয়া লেনদেনের ওপর হয়। অ্যাপ ব্যাংক থেকে স্বয়ংক্রিয়ভাবে ব্যালেন্স বা লেনদেন আনে না।
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## কোন কাজে ব্যবহার করবেন
 
-## Expanding the ESLint configuration
+| আপনার কাজ | যেভাবে করবেন | কী জানতে পারবেন |
+| --- | --- | --- |
+| মাসের খরচ দেখা | Filters থেকে This month ও Debit বাছুন | মাসের শুরু থেকে আজ পর্যন্ত মোট খরচ |
+| দোকানের নগদ হিসাব মেলানো | Today ও Cash বাছুন | আজ নগদে কত টাকা এসেছে ও গেছে |
+| ক্লায়েন্টের পেমেন্ট খোঁজা | নাম বা ইনভয়েসের Reference ID দিয়ে সার্চ করুন | কবে কত টাকা পেয়েছেন এবং কী মন্তব্য লিখেছিলেন |
+| বড় খরচ শনাক্ত করা | Debit বেছে Amount অনুযায়ী বড় থেকে ছোট সাজান | কোন খাতে বেশি খরচ হয়েছে, যদি Remarks-এ খাত লিখে থাকেন |
+| নির্দিষ্ট সময়ের রিপোর্ট তৈরি | From ও To দিয়ে সময়সীমা বেছে Export PDF চাপুন | নির্বাচিত লেনদেনের একটি শেয়ারযোগ্য রিপোর্ট |
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## প্রথম লেনদেন যোগ করুন
 
-```js
-export default tseslint.config([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+1. প্রথমবার **Set up your account** থেকে ইমেইল ও অন্তত ৬ অক্ষরের পাসওয়ার্ড দিন। একই ট্যাবে রিফ্রেশ করলে লগইন থাকে।
+2. **Add transaction** চাপুন। মোবাইলে বাটনটির নাম **Add**। ড্যাশবোর্ডের ওপরেই ফর্ম খুলবে।
+3. **Amount**-এ শূন্যের চেয়ে বড় অঙ্ক লিখুন। প্রথমে **Debit** নির্বাচিত থাকে। টাকা পেলে **Credit** বাছুন। খরচের আগে মাইনাস চিহ্ন দেওয়ার প্রয়োজন নেই।
+4. স্থানীয় তারিখ ও সময় আগে থেকেই বসানো থাকে। প্রয়োজনে **Today**, **Yesterday** বা **Now** ব্যবহার করুন। ঘণ্টা ও মিনিট বদলানোর সময় AM/PM দেখে নিন।
+5. **Optional details** খুলে Cash বা Online, কার সঙ্গে লেনদেন হয়েছে, Reference ID ও Remarks যোগ করতে পারেন। আগে ব্যবহৃত নাম টাইপ করলে পরামর্শ পাওয়া যায়। পেমেন্ট পদ্ধতি বাদ দিলে তালিকায় “—” দেখাবে। এমন লেনদেন Cash বা Online ফিল্টারে আসবে না।
+6. **Save transaction** চাপুন। ডায়ালগ বন্ধ হলে তালিকা ও মোট হিসাব আপডেট হবে। নতুন লেনদেন দেখা না গেলে সক্রিয় ফিল্টার ও সার্চ পরীক্ষা করুন।
 
-      // Remove tseslint.configs.recommended and replace with this
-      ...tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      ...tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      ...tseslint.configs.stylisticTypeChecked,
+## লেনদেন খুঁজুন ও যাচাই করুন
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+- **Search** দিয়ে নাম, লেনদেনের UUID, Reference ID বা মন্তব্য খুঁজুন।
+- **Filters** থেকে তারিখ, লেনদেনের ধরন ও পেমেন্ট পদ্ধতি একসঙ্গে বাছতে পারেন। Last 7 days-এর মধ্যে আজও অন্তর্ভুক্ত। নির্দিষ্ট ফিল্টারের × চাপলে শুধু সেটি সরবে। **Clear all** সার্চও মুছে দেয়।
+- **Activity** তালিকায় প্রথমে সাম্প্রতিক লেনদেন দেখা যায়। ডেস্কটপে Date বা Amount চাপুন। মোবাইলে **Newest first** মেনু থেকে ক্রম বদলান।
+- সারি খুললে বিস্তারিত তথ্য দেখবেন। ভুল এন্ট্রি সংশোধনের জন্য বর্তমানে **Delete** নিশ্চিত করে সঠিক তথ্য দিয়ে নতুন এন্ট্রি করতে হয়। মুছে ফেলার পর Undo নেই।
+- হেডারের চাঁদ বা সূর্য আইকন দিয়ে থিম বদলান। পরেরবারও একই ব্রাউজারে পছন্দটি থাকবে।
+
+## ডেটা সংরক্ষণ ও ব্যাকআপ
+
+লেনদেন ও অ্যাকাউন্টের তথ্য এই ব্রাউজারের IndexedDB-তে থাকে। অন্য ডিভাইস, ব্রাউজার প্রোফাইল বা ওয়েব ঠিকানায় স্বয়ংক্রিয়ভাবে সিঙ্ক হয় না। সাইটের ডেটা মুছলে স্থানীয় হিসাব হারাতে পারেন।
+
+**সম্পূর্ণ ব্যাকআপ নিতে আগে সার্চ ও সব ফিল্টার সরান।** ডেস্কটপে **Import / Export** বা মোবাইলে **•••** খুলে **Export CSV** বাছুন। CSV ও PDF দুটোতেই বর্তমান ফিল্টারের সঙ্গে মেলা সব লেনদেন যায়। ফাইলের কপি আলাদা জায়গায় রাখুন। CSV-তে লগইনের তথ্য থাকে না।
+
+অন্য ব্রাউজারে হিসাব নিতে সেখানে সেটআপ শেষ করে **Import CSV** বাছুন। একই UUID আবার ইমপোর্ট করলে পুরোনো এন্ট্রি প্রতিস্থাপিত হবে। আলাদা UUID-তে একই লেনদেন দিলে দুবার গণনা হবে।
+
+### CSV নমুনা
+
+```csv
+uuid,date,time,paymentMode,type,amount,counterparty,remarks,refId
+67b1a6d3-b3da-428a-a6a1-274ae4fce3b1,2026-12-27,14:05,online,credit,1200.00,Ananya,Invoice payment,INV-42
+c5649c7f-5102-4162-a9ca-0305d43e9883,2026-12-27,18:30,cash,debit,450.00,Market,Groceries,
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+কলামের নাম নমুনার মতো রাখুন। `uuid`, `date` (YYYY-MM-DD), `time` (২৪ ঘণ্টার HH:mm), `type` (credit বা debit) এবং `amount` আবশ্যক। অঙ্কে ₹ বা হাজারের কমা দেবেন না। প্রয়োজনীয় ঘর খালি থাকলে ইমপোর্টের সময় সারিটি বাদ পড়ে। ইমপোর্ট শেষে লেনদেনের সংখ্যা ও মোট অঙ্ক মিলিয়ে নিন।
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+### লগইনের সীমাবদ্ধতা
 
-export default tseslint.config([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+বর্তমান লগইন ব্রাউজারেই চলে। কোডে পাসওয়ার্ড Base64-এ সংরক্ষিত হয়, যা সহজেই মূল লেখায় ফেরানো যায়। অন্য সেবার পাসওয়ার্ড এখানে পুনর্ব্যবহার করবেন না। শেয়ার করা ডিভাইসে সংবেদনশীল হিসাব রাখার জন্য এই লগইনের ওপর নির্ভর করবেন না। লগআউট করলে বর্তমান ট্যাবের সেশন শেষ হয়, স্থানীয় লেনদেন থেকে যায়।
+
+## কীভাবে তৈরি হয়েছে
+
+| প্রযুক্তি বা কৌশল | অ্যাপে ভূমিকা |
+| --- | --- |
+| React 19 ও TypeScript | ড্যাশবোর্ড, ফর্ম ও তালিকার কম্পোনেন্ট এবং লেনদেনের ডেটার ধরন নির্ধারণ |
+| React Hook Form | ইনপুট যাচাই ও ঐচ্ছিক অংশ ভাঁজ করলেও লেখা তথ্য ধরে রাখা |
+| IndexedDB ও UUID | প্রতিটি লেনদেন আলাদা আইডিতে স্থানীয়ভাবে সংরক্ষণ ও খুঁজে বের করা |
+| sessionStorage ও localStorage | যথাক্রমে ট্যাবের লগইন সেশন ও থিমের পছন্দ রাখা |
+| React useMemo ও IntersectionObserver | ফিল্টার ও সাজানোর ফল সংরক্ষণ এবং স্ক্রল করলে ১৫টি করে অতিরিক্ত সারি দেখানো |
+| Tailwind CSS, CSS Grid ও Lucide React | স্ক্রিনের মাপ অনুযায়ী লেআউট, আইকন ও লাইট/ডার্ক থিম |
+| Web Animations API, CSS ও View Transitions | তালিকার সারি সরানো, অঙ্কের পরিবর্তন এবং থিম বদলের অ্যানিমেশন |
+| Papa Parse ও jsPDF | CSV পড়া ও ফিল্টার অনুযায়ী A4 PDF রিপোর্ট তৈরি। PDF মডিউলটি এক্সপোর্টের সময় অ্যাপ থেকেই লোড হয় |
+| Vite 7 | লোকাল ডেভেলপমেন্ট সার্ভার ও প্রোডাকশন বিল্ড |
+
+## লোকালি চালানো
+
+Node.js 20.19 বা পরবর্তী 20.x, অথবা 22.12 বা তার পরবর্তী সংস্করণ এবং npm ব্যবহার করুন। প্রজেক্ট ফোল্ডারে চালান।
+
+```sh
+npm ci
+npm run dev
 ```
+
+টার্মিনালে দেখানো লোকাল URL ব্রাউজারে খুলুন। আগের ডেটা দেখতে একই ব্রাউজার প্রোফাইল, হোস্ট ও পোর্ট ব্যবহার করুন।
+
+| কমান্ড | কাজ |
+| --- | --- |
+| `npm run lint` | ESLint দিয়ে কোড পরীক্ষা |
+| `npm run build` | TypeScript পরীক্ষা করে `dist/`-এ প্রোডাকশন বিল্ড তৈরি |
+| `npm run preview` | তৈরি বিল্ড লোকালি দেখা |
+
+অ্যাপের মূল লজিক [src/App.tsx](src/App.tsx), স্টাইল [src/index.css](src/index.css) এবং কমান্ড ও ডিপেন্ডেন্সি [package.json](package.json)-এ রয়েছে।

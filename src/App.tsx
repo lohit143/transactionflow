@@ -1,11 +1,13 @@
-import React, { useState, useEffect, useRef, useCallback, type ReactNode } from 'react';
+import React, { useState, useMemo, useLayoutEffect, useEffect, useRef, useCallback, type ReactNode } from 'react';
+
+import { flushSync } from 'react-dom';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { v4 as uuidv4 } from 'uuid';
-import { Sun, Moon, Upload, Download, Search, X, LogIn, LogOut, Eye, EyeOff, FileText } from 'lucide-react';
+import { Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, Clock3, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Banknote, Smartphone, Check, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, LogOut, Eye, EyeOff, FileText, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
 import Papa from 'papaparse';
 
 export type TransactionType = 'credit' | 'debit';
-export type paymentModeType = 'cash' | 'online';
+export type paymentModeType = 'cash' | 'online' | '';
 export type DBValue = Transaction | ConfigItem;
 
 export interface Transaction {
@@ -26,7 +28,8 @@ export interface ConfigItem {
 }
 
 export interface TransactionFormProps {
-  onAddTransaction: (tx: Transaction) => void;
+  onAddTransaction: (tx: Transaction) => Promise<void>;
+  onDismiss: () => void;
   counterpartys: string[];
 }
 
@@ -47,7 +50,7 @@ export interface FormData {
   remarks: string;
   refId?: string;
   type: 'debit' | 'credit';
-  paymentMode: 'cash' | 'online';
+  paymentMode: paymentModeType;
 }
 
 export interface Filters {
@@ -61,9 +64,9 @@ export interface Filters {
 export interface FilterControlsProps {
   filters: Filters;
   setFilters: React.Dispatch<React.SetStateAction<Filters>>;
-  counterpartys: string[];
+  resultCount: number;
   onExportCSV: () => void;
-  onExportPDF: () => void;
+  onExportPDF: () => Promise<void>;
   onImportCSV: (file: File) => void;
 }
 
@@ -76,8 +79,10 @@ export interface TransactionListProps {
 // types.ts or directly above the component
 export interface LoginScreenProps {
   onLogin: (email: string, password: string) => Promise<boolean>;
-  onSetPassword: (email: string, newPassword: string) => void;
+  onSetPassword: (email: string, newPassword: string) => Promise<void>;
   hasPassword: boolean;
+  isDarkMode: boolean;
+  toggleDarkMode: React.MouseEventHandler<HTMLButtonElement>;
 }
 
 export interface ConfirmModalProps {
@@ -184,6 +189,23 @@ const formatDate = (date: string | number | Date) => {
   return d.toISOString().split('T')[0];
 };
 
+function localDay(offset = 0) {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return [date.getFullYear(), twoDigits(date.getMonth() + 1), twoDigits(date.getDate())].join('-');
+}
+
+function twoDigits(n: number) {
+  return String(n).padStart(2, '0');
+}
+
+function displayTime(time: string) {
+  const match = /^(\d{1,2}):([0-5]\d)(?::\d{2})?$/.exec(time);
+  if (!match || Number(match[1]) > 23) return time;
+  const hour = Number(match[1]);
+  return (hour % 12 || 12) + ':' + match[2] + (hour >= 12 ? ' PM' : ' AM');
+}
+
 const formatCurrentTime = () => {
   const now = new Date();
   return now.toTimeString().slice(0, 5);
@@ -198,7 +220,7 @@ const formatCurrency = (amount: number | bigint) => {
 const Tooltip: React.FC<TooltipProps> = ({ text, children }) => (
   <div className="relative group flex items-center">
     {children}
-    <div className="absolute top-full mt-2 w-max bg-gray-700 text-white text-xs rounded py-1 px-2 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none">
+    <div className="absolute right-0 top-full mt-2 w-max bg-gray-700 text-white text-xs rounded py-1 px-2 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none">
       {text}
     </div>
   </div>
@@ -207,13 +229,12 @@ const Tooltip: React.FC<TooltipProps> = ({ text, children }) => (
 const ConfirmModal: React.FC<ConfirmModalProps> = ({ isOpen, message, onConfirm, onCancel }) => {
   if (!isOpen) return null;
 
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm bg-opacity-50">
       <div className="bg-white dark:bg-gray-800 rounded-xl p-6 max-w-sm w-full shadow-2xl">
         <div className='flex justify-center mb-4 gap-4'>
           <svg className='size-10 text-amber-600' viewBox="0 0 512 512" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlnsXlink="http://www.w3.org/1999/xlink">
-            <g id="Page-1" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
+            <g id="Page-1" stroke="none" stroke-width="1" fill="none" fillRule="evenodd">
               <g id="add" fill="currentColor" transform="translate(32.000000, 42.666667)">
                 <path d="M246.312928,5.62892705 C252.927596,9.40873724 258.409564,14.8907053 262.189374,21.5053731 L444.667042,340.84129 C456.358134,361.300701 449.250007,387.363834 428.790595,399.054926 C422.34376,402.738832 415.04715,404.676552 407.622001,404.676552 L42.6666667,404.676552 C19.1025173,404.676552 7.10542736e-15,385.574034 7.10542736e-15,362.009885 C7.10542736e-15,354.584736 1.93772021,347.288125 5.62162594,340.84129 L188.099293,21.5053731 C199.790385,1.04596203 225.853517,-6.06216498 246.312928,5.62892705 Z M224,272 C208.761905,272 197.333333,283.264 197.333333,298.282667 C197.333333,313.984 208.415584,325.248 224,325.248 C239.238095,325.248 250.666667,313.984 250.666667,298.624 C250.666667,283.264 239.238095,272 224,272 Z M245.333333,106.666667 L202.666667,106.666667 L202.666667,234.666667 L245.333333,234.666667 L245.333333,106.666667 Z" id="Combined-Shape">
 
@@ -242,6 +263,30 @@ const ConfirmModal: React.FC<ConfirmModalProps> = ({ isOpen, message, onConfirm,
   );
 };
 
+function FlowLines() {
+  return (
+        <svg aria-hidden="true" viewBox="0 0 200 160" preserveAspectRatio="none">
+          {Array.from({length:24}, (_, i) => <path key={i} d={`M0 ${185+i*3} C100 ${160-i*6} 115 ${200-i*8} 220 ${-15+i*5}`}/>)}
+        </svg>
+  );
+}
+
+function RollingAmount({ value }: { value: number }) {
+  const formatted = formatCurrency(value);
+  return (
+    <strong className="rolling">
+      <span className="sr-only">{formatted}</span>
+      <bdi aria-hidden="true">
+        {Array.from(formatted, (char, i) => /[0-9]/.test(char) ? (
+          <i key={formatted.length - i} className="digit">
+            <i style={{ transform: 'translateY(-' + char + '0%)' }}>0123456789</i>
+          </i>
+        ) : char)}
+      </bdi>
+    </strong>
+  );
+}
+
 const SummaryWidget: React.FC<SummaryWidgetProps> = ({ transactions }) => {
   const summary = transactions.reduce(
     (acc, tx) => {
@@ -256,87 +301,164 @@ const SummaryWidget: React.FC<SummaryWidgetProps> = ({ transactions }) => {
   );
 
   const totalAmount = summary.credit - summary.debit;
-
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-      <div className='p-4 bg-gradient-to-br from-green-50 to-green-100 dark:from-green-950 dark:to-green-900 rounded-xl space-y-4 border border-green-200 dark:border-green-800'>
-        <div className='flex justify-between'>
-          <p className="text-sm text-gray-500 dark:text-white">Total Credit</p>
-          <svg className='size-8 text-green-600' viewBox="0 0 76 76" xmlns="http://www.w3.org/2000/svg" xmlnsXlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" enable-background="new 0 0 76.00 76.00" xmlSpace="preserve">
-            <path fill="currentColor" fill-opacity="1" stroke-width="0.1" stroke-linejoin="round" d="M 15.8332,47.5002L 15.8332,40.1901L 25.3332,31.6669L 30.0832,36.4169L 34.8331,20.5836L 44.3331,31.6669L 50.6664,25.3336L 45.9164,20.5836L 58.583,20.5836L 58.583,33.2502L 53.8331,28.5003L 44.3331,38.0002L 36.4165,28.5003L 31.6665,44.3335L 25.3332,38.0002L 15.8332,47.5002 Z " />
-            <path fill="currentColor" fill-opacity="1" stroke-width="0.1" stroke-linejoin="round" d="M 58.5833,55.4167L 53.8333,55.4167L 53.8333,34.8333L 58.5833,39.5833L 58.5833,55.4167 Z M 49.0833,55.4167L 44.3333,55.4167L 44.3333,44.3333L 49.0833,39.5834L 49.0833,55.4167 Z M 39.5833,55.4167L 34.8333,55.4167L 34.8333,45.9167L 37.2083,36.4167L 39.5833,39.5833L 39.5833,55.4167 Z M 30.0833,55.4167L 25.3333,55.4167L 25.3333,44.3333L 30.0833,49.0833L 30.0833,55.4167 Z M 20.5833,55.4167L 15.8333,55.4167L 15.8333,53.8334L 20.5833,49.0834L 20.5833,55.4167 Z " />
-          </svg>
-        </div>
-        <div>
-          <p className="text-xl font-semibold text-green-600 dark:text-green-400">{formatCurrency(summary.credit)}</p>
-          <p className="text-sm text-green-800 dark:text-green-300">Money Received</p>
-        </div>
+    <section className="totals" aria-label="Transaction summary">
+      <div className="balance">
+        <FlowLines/>
+        <span><Wallet size={18}/>Net balance</span><RollingAmount value={totalAmount}/>
       </div>
-      <div className='p-4 bg-gradient-to-br from-red-50 to-red-100 dark:from-red-950 dark:to-red-900 rounded-xl space-y-4 border border-red-200 dark:border-red-800'>
-        <div className='flex justify-between'>
-          <p className="text-sm text-gray-500 dark:text-white">Total Debit</p>
-          <svg className='size-8 text-red-600' viewBox="0 0 76 76" xmlns="http://www.w3.org/2000/svg" xmlnsXlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" enable-background="new 0 0 76.00 76.00" xmlSpace="preserve">
-            <path fill="currentColor" fill-opacity="1" stroke-width="0.2" stroke-linejoin="round" d="M 58.5833,55.4167L 53.8333,55.4167L 53.8333,50.6667L 58.5833,50.6667L 58.5833,55.4167 Z M 49.0833,55.4167L 44.3333,55.4167L 44.3333,49.0833L 49.0833,50.6667L 49.0833,55.4167 Z M 39.5833,55.4167L 34.8333,55.4167L 34.8333,52.25L 39.5833,47.5L 39.5833,55.4167 Z M 30.0833,55.4167L 25.3333,55.4167L 25.3333,41.1667L 28.5,38L 30.0833,45.9167L 30.0833,55.4167 Z M 20.5833,55.4167L 15.8333,55.4167L 15.8333,33.25L 20.5833,38L 20.5833,55.4167 Z " />
-            <path fill="currentColor" fill-opacity="1" stroke-width="0.2" stroke-linejoin="round" d="M 15.8332,20.5831L 15.8332,27.8932L 25.3332,36.4164L 30.0832,31.6664L 34.8332,47.4997L 44.3331,36.4164L 50.6664,42.7497L 45.9164,47.4997L 58.583,47.4997L 58.583,34.8331L 53.8331,39.5831L 44.3331,30.0831L 36.4165,39.5831L 31.6665,23.7498L 25.3332,30.0831L 15.8332,20.5831 Z " />
-          </svg>
-        </div>
-        <div>
-          <p className="text-xl font-semibold text-red-600 dark:text-red-400">{formatCurrency(summary.debit)}</p>
-          <p className="text-sm text-red-800 dark:text-red-300">Money Paid</p>
-        </div>
-      </div>
-      <div className='p-4 bg-gradient-to-br from-indigo-50 to-indigo-100 dark:from-indigo-950 dark:to-indigo-900 rounded-xl space-y-4 border border-indigo-200 dark:border-indigo-800'>
-        <div className='flex justify-between'>
-          <p className="text-sm text-gray-500 dark:text-white">Total Amount</p>
-          <svg fill="currentColor" className='size-8 text-indigo-600' version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlnsXlink="http://www.w3.org/1999/xlink"
-            viewBox="0 0 512 512" xmlSpace="preserve">
-            <g>
-              <g>
-                <path d="M475.479,239.304H461.99c-4.674-8.934-10.282-17.51-16.771-25.641v-91.228c0-9.217-7.479-16.696-16.696-16.696
-			c-32.109,0-60.641,18.163-74.576,45.859c-144.528-46.783-287.164,42.87-287.164,154.489h-7.826
-			c-14.098,0-25.565-11.468-25.565-25.565V256c0-9.217-7.479-16.696-16.696-16.696S0,246.783,0,256v24.521
-			c0,32.511,26.446,58.957,58.957,58.957h11.925c8.503,35.059,30.199,66.976,62.684,91.142v59.119
-			c0,9.217,7.479,16.696,16.696,16.696h66.783c9.217,0,16.696-7.479,16.696-16.696V470.5c12.511,1.608,26.359,2.543,38.957,2.543
-			s26.446-0.935,38.957-2.543v19.239c0,9.217,7.479,16.696,16.696,16.696h66.783c9.217,0,16.696-7.479,16.696-16.696V430.62
-			c21.554-16.043,38.663-35.75,50.163-57.75h13.489c20.141,0,36.521-16.381,36.521-36.521v-60.522
-			C512,255.685,495.619,239.304,475.479,239.304z M272.696,239.304c-28.554,0-59.913,8.706-78.043,21.663
-			c-7.553,5.379-17.97,3.573-23.294-3.88c-5.358-7.5-3.62-17.924,3.88-23.294c23.707-16.935,61.956-27.881,97.457-27.881
-			c9.217,0,16.696,7.479,16.696,16.696S281.913,239.304,272.696,239.304z M395.13,306.087c-9.22,0-16.696-7.475-16.696-16.696
-			s7.475-16.696,16.696-16.696s16.696,7.475,16.696,16.696S404.351,306.087,395.13,306.087z"/>
-              </g>
-            </g>
-            <g>
-              <g>
-                <path d="M133.565,5.565c-36.826,0-66.783,29.956-66.783,66.783s29.956,66.783,66.783,66.783c36.826,0,66.783-29.956,66.783-66.783
-			S170.391,5.565,133.565,5.565z"/>
-              </g>
-            </g>
-          </svg>
-        </div>
-        <div>
-          <p className="text-xl font-semibold text-indigo-600 dark:text-indigo-400">{formatCurrency(totalAmount)}</p>
-          <p className="text-sm text-indigo-800 dark:text-indigo-300">Current Balance</p>
-        </div>
-      </div>
-    </div>
+      <div><span><Direction debit={false}/>Total credit</span><RollingAmount value={summary.credit}/></div>
+      <div><span><Direction debit/>Total debit</span><RollingAmount value={summary.debit}/></div>
+    </section>
   );
 };
 
-const TransactionForm: React.FC<TransactionFormProps> = ({ onAddTransaction, counterpartys }) => {
+function Direction({debit}: {debit: boolean}) {
+  return <span className={debit ? 'direction paid' : 'direction received'}>
+    {debit ? <ArrowUpRight size={18}/> : <ArrowDownLeft size={18}/>}
+  </span>;
+}
 
-  const { register, handleSubmit, reset, watch, formState: { errors } } = useForm<FormData>({
+const TransactionForm: React.FC<TransactionFormProps> = ({ onAddTransaction, counterpartys, onDismiss }) => {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current!;
+    dialog.showModal();
+    dialog.querySelector<HTMLInputElement>('#amount')?.focus({ preventScroll: true });
+  }, []);
+
+  const dismiss = async () => {
+    const dialog = dialogRef.current;
+    if (!dialog || dialog.classList.contains('leaving')) return;
+    dialog.classList.add('leaving');
+    await Promise.allSettled(dialog.getAnimations().map(animation => animation.finished));
+    dialog.close();
+    onDismiss();
+  };
+
+  const { register, handleSubmit, watch, setValue, clearErrors, formState: { errors, isSubmitting } } = useForm<FormData>({
     defaultValues: {
-      date: formatDate(new Date()),
+      date: localDay(),
       type: 'debit',
-      paymentMode: 'cash',
+      paymentMode: '',
       time: formatCurrentTime(),
+      counterparty: '',
     }
   });
 
-  // Watch paymentMode to react to changes
-  const paymentMode = watch('paymentMode');
+  const date = watch('date');
+  const [hour, minute] = watch('time').split(':').map(Number);
+  const updateTime = (h: number, m: number) =>
+    setValue('time', twoDigits(h) + ':' + twoDigits(m), { shouldDirty: true });
 
-  const onSubmit: SubmitHandler<FormData> = (data) => {
+  const [showExtras, setShowExtras] = useState(false);
+  const [isShaking, setIsShaking] = useState(false);
+  const shakeTimeoutRef = useRef<number | null>(null);
+  const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+
+  const userInputWrapperRef = useRef<HTMLDivElement>(null);
+  const userDropdownRef = useRef<HTMLDivElement>(null);
+
+  // Watch paymentMode, type, and counterparty to react to changes
+  const paymentMode = watch('paymentMode');
+  const transactionType = watch('type');
+  const counterpartyValue = watch('counterparty') || '';
+
+  const cleanedUsers = Array.from(
+    new Set(counterpartys.map((cp) => cp.trim()).filter(Boolean))
+  );
+  const filteredUsers = cleanedUsers.filter((cp) =>
+    cp.toLowerCase().includes(counterpartyValue.trim().toLowerCase())
+  );
+
+  const userLabel =
+    transactionType === 'debit'
+      ? 'Paid to'
+      : transactionType === 'credit'
+        ? 'Received from'
+        : 'Paid to / Received from';
+
+  useEffect(() => {
+    if (!isUserDropdownOpen) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (
+        userInputWrapperRef.current?.contains(target) ||
+        userDropdownRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setIsUserDropdownOpen(false);
+      setHighlightedIndex(-1);
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+
+    return () => {
+
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isUserDropdownOpen]);
+
+  useEffect(() => {
+    clearErrors('refId');
+  }, [clearErrors]);
+
+  useEffect(() => {
+    return () => {
+      if (shakeTimeoutRef.current) {
+        window.clearTimeout(shakeTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const triggerShake = () => {
+    if (shakeTimeoutRef.current) {
+      window.clearTimeout(shakeTimeoutRef.current);
+    }
+    setIsShaking(false);
+    requestAnimationFrame(() => {
+      setIsShaking(true);
+      shakeTimeoutRef.current = window.setTimeout(() => {
+        setIsShaking(false);
+      }, 450);
+    });
+  };
+
+  const getInputClass = (hasError: boolean) =>
+    `w-full px-2.5 py-1.5 text-sm rounded-lg text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 border focus:outline-none focus:ring-0 transition-colors ${
+      hasError
+        ? 'border-red-500 dark:border-red-500 focus:border-red-500 focus:ring-red-500 bg-red-50/40 dark:bg-red-950/20'
+        : 'bg-transparent border-gray-300 dark:border-gray-600 focus:border-indigo-500 focus:ring-indigo-500'
+    } ${hasError && isShaking ? 'animate-shake' : ''}`;
+
+  const renderRadioGroup = (
+    name: 'type',
+    selectedValue: string,
+    requiredMessage: string,
+    options: { value: string; label: string }[],
+    errorMessage?: string
+  ) => (
+    <div className="choices">
+      {options.map(({value, label}) => {
+        const Icon = {debit: ArrowUpRight, credit: ArrowDownLeft, cash: Banknote, online: Smartphone}[value] ?? Wallet;
+        return (
+          <label key={value} className={selectedValue === value ? 'chosen' : ''}>
+            <input className="sr-only" type="radio" value={value} {...register(name, { required: requiredMessage })}/>
+            <Icon size={18}/>{label}
+          </label>
+        );
+      })}
+      {errorMessage && <p role="alert">{errorMessage}</p>}
+    </div>
+  );
+
+  const counterpartyField = register('counterparty');
+
+  const [notice, setNotice] = useState('');
+  const onSubmit: SubmitHandler<FormData> = async (data) => {
     const newTransaction: Transaction = {
       uuid: uuidv4(),
       date: data.date,
@@ -344,181 +466,245 @@ const TransactionForm: React.FC<TransactionFormProps> = ({ onAddTransaction, cou
       amount: typeof data.amount === 'string' ? parseFloat(data.amount) : data.amount,
       type: data.type,
       paymentMode: data.paymentMode,
-      counterparty: data.counterparty,
-      remarks: data.remarks,
-      refId: data.refId || undefined,
+      counterparty: data.counterparty?.trim() || '',
+      remarks: data.remarks?.trim() || '',
+      refId: data.refId?.trim() || undefined,
     };
 
-    onAddTransaction(newTransaction);
+    try {
+      await onAddTransaction(newTransaction);
 
-    reset({
-      date: formatDate(new Date()),
-      time: formatCurrentTime(),
-      amount: '',
-      counterparty: '',
-      remarks: '',
-      refId: '',
-      type: 'debit',
-      paymentMode: 'cash'
-    });
+      setIsUserDropdownOpen(false);
+    } catch {
+      setNotice('Could not save. Please try again.');
+      return;
+    }
+
+    await dismiss();
   };
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg transition duration-300">
-
-      <div
-        className="flex items-center justify-between w-full text-left px-4 py-3"
-      >
-        <h2 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white">
-          Add New Transaction
-        </h2>
+    <dialog ref={dialogRef} className="new-dialog" aria-labelledby="new-heading"
+      onCancel={event => { event.preventDefault(); if (!isSubmitting) dismiss(); }}
+      onClick={event => {
+        if (event.target === event.currentTarget && !isSubmitting) dismiss();
+      }}>
+      <div className="dialog-heading">
+        <h2 id="new-heading">New transaction</h2>
+        <button type="button" aria-label="Close dialog" disabled={isSubmitting} onClick={dismiss}><X size={20}/></button>
       </div>
-
-      <div className="p-4 sm:p-6 border-t border-gray-200 dark:border-gray-700 space-y-4">
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="w-full">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Transaction Type
-              </label>
-              <select
-                {...register("type", { required: true })}
-                className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-indigo-500  focus:ring-indigo-500"
-                defaultValue=""
-              >
-                <option className='dark:bg-gray-800' value="" disabled>
-                  Select Transaction Type
-                </option>
-                <option className='dark:bg-gray-800' value="debit">Debit (Paid)</option>
-                <option className='dark:bg-gray-800' value="credit">Credit (Received)</option>
-              </select>
-            </div>
-            <div className='w-full'>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Date</label>
-              <input
-                type="date"
-                {...register('date', { required: 'Date is required' })}
-                className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-indigo-500  focus:ring-indigo-500"
-              />
-              {errors.date && <p className="text-red-500 text-xs mt-1">{errors.date.message}</p>}
-            </div>
-            <div className='w-full'>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Time</label>
-              <input
-                type="time"
-                {...register('time', { required: 'Time is required' })}
-                className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-indigo-500  focus:ring-indigo-500"
-              />
-              {errors.time && <p className="text-red-500 text-xs mt-1">{errors.time.message}</p>}
-            </div>
-            <div className="w-full">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Payment Mode
-              </label>
-              <select
-                {...register("paymentMode", { required: true })}
-                className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-indigo-500  focus:ring-indigo-500"
-                defaultValue=""
-              >
-                <option className='dark:bg-gray-800' value="" disabled>
-                  Select Transaction Type
-                </option>
-                <option className='dark:bg-gray-800' value="cash">Cash</option>
-                <option className='dark:bg-gray-800' value="online">Online</option>
-              </select>
-            </div>
-            <div className="w-full">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Amount
-              </label>
-              <input
+    <form className="transaction-form" onSubmit={handleSubmit(onSubmit, triggerShake)}
+      onChange={() => setNotice('')} noValidate>
+      <div className="fields essentials">
+        <div>
+          <label htmlFor="amount">Amount</label>
+          <div className="money-field">
+            <span aria-hidden="true">₹</span>
+            <input id="amount" inputMode="decimal" aria-invalid={!!errors.amount}
+              aria-describedby={errors.amount ? 'amount-error' : undefined}
                 type="number"
                 step="0.01"
                 {...register('amount', {
                   required: 'Amount is required',
                   valueAsNumber: true,
-                  min: {
-                    value: 0.01,
-                    message: 'Amount must be a positive number',
+                  validate: (value) => {
+                    const num = Number(value);
+                    if (Number.isNaN(num)) return 'Amount is required';
+                    if (num <= 0) return 'Amount must be greater than 0';
+                    return true;
                   },
                 })}
                 placeholder="0.00"
-                className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-indigo-500 focus:ring-indigo-500"
+                className={getInputClass(Boolean(errors.amount))}
               />
-              {errors.amount && (
-                <p className="text-red-500 text-xs mt-1">{errors.amount.message}</p>
+          </div>
+          {errors.amount && <p id="amount-error" role="alert">{errors.amount.message}</p>}
+        </div>
+        <fieldset>
+          <legend>Transaction type</legend>
+              {renderRadioGroup(
+                'type',
+                transactionType,
+                'Transaction type is required',
+                [
+                  { value: 'debit', label: 'Debit' },
+                  { value: 'credit', label: 'Credit' },
+                ],
+                errors.type?.message
+              )}
+        </fieldset>
+        <div className="date-time">
+          <div>
+            <div className="picker-title">
+              <label htmlFor="date">Date</label>
+              {[0, -1].map(offset => (
+                <button key={offset} type="button" aria-pressed={date === localDay(offset)}
+                  onClick={() => setValue('date', localDay(offset), { shouldDirty: true, shouldValidate: true })}>
+                  {offset === 0 ? 'Today' : 'Yesterday'}
+                </button>
+              ))}
+            </div>
+            <div className="date-box">
+              <CalendarDays size={18} aria-hidden="true"/>
+              <input id="date" type="date" {...register('date', { required: 'Date is required' })}
+                aria-invalid={!!errors.date} className={getInputClass(Boolean(errors.date))}
+                onClick={event => event.currentTarget.showPicker?.()}/>
+            </div>
+            {errors.date && <p role="alert">{errors.date.message}</p>}
+          </div>
+          <div>
+            <div className="picker-title">
+              <label htmlFor="time">Time</label>
+              <button type="button" onClick={() => setValue('time', formatCurrentTime(), { shouldDirty: true })}>Now</button>
+            </div>
+            <div className="clock-box" role="group" aria-label="Transaction time">
+              <Clock3 size={18} aria-hidden="true"/>
+              <select id="time" aria-label="Hour" value={hour % 12 || 12}
+                onChange={e => updateTime(Number(e.target.value) % 12 + (hour >= 12 ? 12 : 0), minute)}>
+                {Array.from({length: 12}, (_, i) => <option key={i} value={i + 1}>{twoDigits(i + 1)}</option>)}
+              </select>
+              <span>:</span>
+              <select aria-label="Minute" value={minute} onChange={e => updateTime(hour, Number(e.target.value))}>
+                {Array.from({length: 60}, (_, i) => <option key={i} value={i}>{twoDigits(i)}</option>)}
+              </select>
+              {['AM', 'PM'].map((period, i) => (
+                <button key={period} type="button" aria-pressed={Math.floor(hour / 12) === i}
+                  onClick={() => updateTime(hour % 12 + i * 12, minute)}>{period}</button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+      <button type="button" className="extras-toggle" aria-expanded={showExtras} aria-controls="optional-fields"
+        onClick={() => setShowExtras(open => !open)}>
+        Optional details <ChevronDown size={16}/>
+      </button>
+      <div id="optional-fields" className="fields extra">
+        <fieldset>
+          <legend>Payment mode <small>(optional)</small></legend>
+          <div className="choices">
+            {(['cash', 'online'] as const).map(mode => (
+              <button key={mode} type="button" aria-pressed={paymentMode === mode}
+                className={paymentMode === mode ? 'chosen' : ''}
+                onClick={() => setValue('paymentMode', paymentMode === mode ? '' : mode, { shouldDirty: true })}>
+                {mode === 'cash' ? <><Banknote size={18}/>Cash</> : <><Smartphone size={18}/>Online</>}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <div>
+          <label htmlFor="party">{userLabel} <small>(optional)</small></label>
+            <div ref={userInputWrapperRef} className="relative">
+              <Search className="w-3.5 h-3.5 text-gray-400 dark:text-gray-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id="party" type="text"
+                autoComplete="off"
+                {...counterpartyField}
+                onFocus={() => {
+
+                  setIsUserDropdownOpen(true);
+                  setHighlightedIndex(-1);
+                }}
+                onChange={(e) => {
+                  counterpartyField.onChange(e);
+
+                  setIsUserDropdownOpen(true);
+                  setHighlightedIndex(-1);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Tab") setIsUserDropdownOpen(false);
+                  if (!isUserDropdownOpen || filteredUsers.length === 0) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setHighlightedIndex((prev) => (prev + 1) % filteredUsers.length);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setHighlightedIndex((prev) => (prev <= 0 ? filteredUsers.length - 1 : prev - 1));
+                  } else if (e.key === 'Enter' && highlightedIndex >= 0) {
+                    e.preventDefault();
+                    setValue('counterparty', filteredUsers[highlightedIndex], { shouldDirty: true });
+                    setIsUserDropdownOpen(false);
+                    setHighlightedIndex(-1);
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setIsUserDropdownOpen(false);
+                    setHighlightedIndex(-1);
+                  }
+                }}
+                placeholder="Search or enter a name"
+                className={`${getInputClass(false)} pl-8 pr-8`}
+              />
+              {counterpartyValue && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setValue('counterparty', '', { shouldDirty: true });
+                    setHighlightedIndex(-1);
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                  aria-label="Clear user"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+            {isUserDropdownOpen &&
+              filteredUsers.length > 0 &&
+              (
+                <div ref={userDropdownRef}
+                  className="absolute inset-x-0 top-full mt-1 z-10 max-h-40 overflow-y-auto bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl py-1">
+                  {filteredUsers.map((user, idx) => (
+                    <button
+                      key={user}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setValue('counterparty', user, { shouldDirty: true });
+                        setIsUserDropdownOpen(false);
+                        setHighlightedIndex(-1);
+                      }}
+                      className={`w-full text-left px-3 py-1.5 text-sm transition-colors ${
+                        idx === highlightedIndex || counterpartyValue === user
+                          ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-medium'
+                          : 'text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/70'
+                      }`}
+                    >
+                      {user}
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Reference ID {paymentMode === 'cash' && '(Optional)'}
-              </label>
-              <input
-                type="text"
-                {...register('refId', {
-                  validate: value =>
-                    paymentMode !== 'online' || (value && value.trim() !== '') || 'Reference ID is required for online payments'
-                })}
-                placeholder="e.g., INV-12345"
-                className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-indigo-500 focus:ring-indigo-500"
-              />
-              {errors.refId && <p className="text-red-500 text-xs mt-1">{errors.refId.message}</p>}
-
-            </div>
           </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">User (Paid to / Received from)</label>
-            <input
-              type="text"
-              {...register('counterparty', { required: 'User is required' })}
-              placeholder="e.g., John Doe, Supermarket"
-              className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-indigo-500  focus:ring-indigo-500"
-              list="user-suggestions"
-            />
-            <datalist id="user-suggestions">
-              {counterpartys.map((cp, i) => (
-                <option key={i} value={cp} />
-              ))}
-            </datalist>
-            {errors.counterparty && <p className="text-red-500 text-xs mt-1">{errors.counterparty.message}</p>}
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Remarks</label>
-            <textarea
-              {...register('remarks', { required: 'Remarks are required' })}
-              placeholder="e.g., Groceries, Salary"
-              className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-indigo-500  focus:ring-indigo-500"
-            ></textarea>
-            {errors.remarks && <p className="text-red-500 text-xs mt-1">{errors.remarks.message}</p>}
-          </div>
-
-          <button
-            type="submit"
-            className="w-full bg-indigo-600 text-white py-3 px-4 rounded-full font-semibold hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800 transition-all duration-300 transform hover:scale-101"
-          >
-            Add Transaction
-          </button>
-        </form>
+        <div>
+          <label htmlFor="reference">Reference ID <small>(optional)</small></label>
+          <input id="reference" {...register('refId')} placeholder="e.g. INV-12345" className={getInputClass(false)}/>
+        </div>
+        <div>
+          <label htmlFor="remarks">Remarks <small>(optional)</small></label>
+          <textarea id="remarks" rows={2} {...register('remarks')} placeholder="What was this transaction for?" className={getInputClass(false)}/>
+        </div>
       </div>
-    </div>
+      <footer>
+        <span role="status">{notice}</span>
+        <button type="submit" disabled={isSubmitting}><Check size={18}/>{isSubmitting ? 'Saving…' : 'Save transaction'}</button>
+      </footer>
+    </form>
+    </dialog>
   );
 };
 
 const FilterControls: React.FC<FilterControlsProps> = ({
   filters,
   setFilters,
+  resultCount,
   onExportCSV,
   onExportPDF,
   onImportCSV,
 }) => {
   const importInputRef = useRef<HTMLInputElement>(null);
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    const { name, value } = e.target;
-    setFilters(prev => ({ ...prev, [name]: value }));
-  };
+  const update = (patch: Partial<Filters>) => setFilters(prev => ({ ...prev, ...patch }));
 
   const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -527,112 +713,183 @@ const FilterControls: React.FC<FilterControlsProps> = ({
       e.target.value = ''; // reset file selection for repeated imports
     }
   };
+  const files = useRef<HTMLDivElement>(null);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const closeFiles = () => setFilesOpen(false);
+  useEffect(() => {
+    const outside = (event: PointerEvent) => {
+      if (!files.current?.contains(event.target as Node)) closeFiles();
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, []);
+  const [exporting, setExporting] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const { startDate, endDate, type, paymentMode, searchTerm } = filters;
+  const today = localDay();
+  const ranges = [
+    { label: 'All dates', start: '', end: '' },
+    { label: 'Today', start: today, end: today },
+    { label: 'Yesterday', start: localDay(-1), end: localDay(-1) },
+    { label: 'Last 7 days', start: localDay(-6), end: today },
+    { label: 'This month', start: today.slice(0, 8) + '01', end: today },
+  ];
+  const range = ranges.find(item => item.start === startDate && item.end === endDate);
+  const invalid = Boolean(startDate && endDate && startDate > endDate);
+  const active: { label: string; clear: Partial<Filters> }[] = [];
+  if (startDate || endDate) {
+    const label = range?.label || [startDate && 'From ' + displayDate(startDate), endDate && 'To ' + displayDate(endDate)].filter(Boolean).join(' · ');
+    active.push({ label, clear: { startDate: '', endDate: '' } });
+  }
+  if (type !== 'all') active.push({ label: type === 'credit' ? 'Credit' : 'Debit', clear: { type: 'all' } });
+  if (paymentMode !== 'all') active.push({ label: paymentMode === 'cash' ? 'Cash' : 'Online', clear: { paymentMode: 'all' } });
 
   return (
-    <div className="bg-white dark:bg-gray-800 p-4 sm:p-6 rounded-xl transition-all duration-300 space-y-4">
-      <div className='flex flex-wrap justify-between items-center gap-4 mb-4'>
-        <h2 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white">Filters</h2>
-
-        {/* === Action Buttons === */}
-        <div className="flex flex-wrap gap-2 pt-4">
-          <input
-            type="file"
-            accept=".csv"
-            ref={importInputRef}
-            onChange={handleFileImport}
-            className="hidden"
-          />
-          <button onClick={() => importInputRef.current?.click()} className="bg-transparent hover:bg-blue-500/30 rounded-lg flex items-center px-2 py-1">
-            <Upload className="h-4 w-4 text-blue-500" /> <span className='pl-2 text-blue-500 hidden md:inline'>Import CSV</span>
+    <div className="tools">
+      <div className="toolbar">
+        <label className="lookup">
+          <Search size={18}/>
+          <input type="search" name="searchTerm" aria-label="Search transactions by name, reference or remarks"
+            placeholder="Search" title="Search by name, ID or remarks" value={searchTerm} onChange={e => update({searchTerm: e.target.value})}/>
+        </label>
+        <button className="filter-toggle" aria-expanded={expanded} aria-controls="filter-panel" onClick={() => setExpanded(!expanded)}>
+          <SlidersHorizontal size={16}/>Filters
+          {active.length > 0 && <b>{active.length}</b>}<ChevronDown size={15}/>
+        </button>
+        <input type="file" accept=".csv" hidden ref={importInputRef} onChange={handleFileImport}/>
+        <div className="file-actions" ref={files}
+          onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) closeFiles(); }}
+          onKeyDown={e => {
+            if (e.key === 'Escape') {
+              closeFiles();
+              files.current?.querySelector('button')?.focus();
+            }
+          }}>
+          <button type="button" className="file-trigger" aria-expanded={filesOpen}
+            onClick={() => setFilesOpen(open => !open)}
+            aria-label="Import or export transactions" title="Import or export transactions">
+            <Ellipsis size={19}/><span>Import / Export</span>
           </button>
-          <button onClick={onExportCSV} className="bg-transparent hover:bg-green-500/30 rounded-lg flex items-center px-2 py-1">
-            <Download className="h-4 w-4 text-green-500" /> <span className='pl-2 text-green-500 hidden md:inline'>Export CSV</span>
-          </button>
-          <button onClick={onExportPDF} className="bg-transparent hover:bg-slate-500/20 rounded-lg flex items-center px-2 py-1">
-            <FileText className="h-4 w-4 text-slate-500 dark:text-slate-200" /> <span className='pl-2 text-slate-500 dark:text-slate-200 hidden md:inline'>Export PDF</span>
-          </button>
+          {filesOpen && <div className="file-list">
+            <button onClick={() => { closeFiles(); importInputRef.current?.click(); }}><Upload size={16}/>Import CSV</button>
+            <button disabled={invalid} onClick={() => { closeFiles(); onExportCSV(); }}><Download size={16}/>Export CSV</button>
+            <button disabled={exporting || invalid} aria-busy={exporting}
+              onClick={async () => {
+                setExporting(true);
+                try { await onExportPDF(); } finally { setExporting(false); closeFiles(); }
+              }}>
+              <FileText size={16}/>{exporting ? 'Saving…' : 'Export PDF'}
+            </button>
+          </div>}
         </div>
       </div>
-
-      {/* === Filters === */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Date From</label>
-          <input
-            type="date"
-            name="startDate"
-            value={filters.startDate}
-            onChange={handleInputChange}
-            className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-indigo-500  focus:ring-indigo-500"
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Date To</label>
-          <input
-            type="date"
-            name="endDate"
-            value={filters.endDate}
-            onChange={handleInputChange}
-            className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-indigo-500  focus:ring-indigo-500"
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Type</label>
-          <select
-            name="type"
-            value={filters.type}
-            onChange={handleInputChange}
-            className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-indigo-500  focus:ring-indigo-500"
-          >
-            <option value="all" className='text-gray-600 dark:text-white dark:bg-gray-800'>All</option>
-            <option value="credit" className='text-gray-600 dark:text-white dark:bg-gray-800'>Credit</option>
-            <option value="debit" className='text-gray-600 dark:text-white dark:bg-gray-800'>Debit</option>
-          </select>
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Payment Mode</label>
-          <select
-            name="paymentMode"
-            value={filters.paymentMode}
-            onChange={handleInputChange}
-            className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-indigo-500  focus:ring-indigo-500"
-          >
-            <option value="all" className='text-gray-600 dark:text-white dark:bg-gray-800'>All</option>
-            <option value="cash" className='text-gray-600 dark:text-white dark:bg-gray-800'>Cash</option>
-            <option value="online" className='text-gray-600 dark:text-white dark:bg-gray-800'>Online</option>
-          </select>
+      <div id="filter-panel" hidden={!expanded}>
+        <div className="criteria">
+          <div className="range-options" role="group" aria-label="Date range">
+            <CalendarDays size={17}/>
+            {ranges.map(item => (
+              <button key={item.label} aria-pressed={range === item}
+                onClick={() => update({ startDate: item.start, endDate: item.end })}>{item.label}</button>
+            ))}
+          </div>
+          <label>From<input type="date" name="startDate" value={startDate} max={endDate || undefined}
+            onChange={e => update({startDate: e.target.value})}/></label>
+          <label>To<input type="date" name="endDate" value={endDate} min={startDate || undefined}
+            aria-invalid={invalid} onChange={e => update({endDate: e.target.value})}/></label>
+          <fieldset><legend>Transaction type</legend>
+            <div className="filter-options">
+              {(['all','credit','debit'] as const).map(value => (
+                <button key={value} aria-pressed={type === value} onClick={() => update({type: value})}>{value}</button>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset><legend>Payment mode</legend>
+            <div className="filter-options">
+              {(['all','cash','online'] as const).map(value => (
+                <button key={value} aria-pressed={paymentMode === value} onClick={() => update({paymentMode: value})}>{value}</button>
+              ))}
+            </div>
+          </fieldset>
         </div>
       </div>
-
-      {/* === Smart Search === */}
-      <div className="relative">
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Smart Search</label>
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400" />
-          <input
-            type="text"
-            name="searchTerm"
-            value={filters.searchTerm}
-            onChange={handleInputChange}
-            placeholder="Search by Ref ID, User, remarks..."
-            className="w-full mt-1 pl-10 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-indigo-500  focus:ring-indigo-500"
-          />
-          {filters.searchTerm && (
-            <X
-              className="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400 cursor-pointer"
-              onClick={() => setFilters(prev => ({ ...prev, searchTerm: '' }))}
-            />
-          )}
-        </div>
-      </div>
+      {invalid && <p role="alert">Choose an end date on or after the start date.</p>}
+      {Boolean(active.length || searchTerm) && <div className="applied">
+        <span role="status">{resultCount} {resultCount === 1 ? 'result' : 'results'}</span>
+        {active.map(item => <button key={item.label} aria-label={'Remove ' + item.label}
+          onClick={() => update(item.clear)}>{item.label}<X size={14}/></button>)}
+        <button className="reset" onClick={() => update({startDate:'', endDate:'', type:'all', paymentMode:'all', searchTerm:''})}>Clear all</button>
+      </div>}
     </div>
   );
 };
 
+const ledgerDate = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+});
+
+function displayDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : ledgerDate.format(date);
+}
+
 const TransactionList: React.FC<TransactionListProps> = ({ transactions, loading, onDeleteCompleted }) => {
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [sort, setSort] = useState<{ field: 'date' | 'amount'; descending: boolean }>({
+    field: 'date', descending: true,
+  });
+  const ordered = useMemo(() => [...transactions].sort((a, b) => {
+    const difference = sort.field === 'amount'
+      ? a.amount - b.amount
+      : (a.date + a.time).localeCompare(b.date + b.time);
+    return sort.descending ? -difference : difference;
+  }), [transactions, sort]);
+
+  function sortControl(field: 'date' | 'amount', label: string) {
+    const active = sort.field === field;
+    const Icon = !active ? ArrowUpDown : sort.descending ? ArrowDown : ArrowUp;
+    return (
+      <button type="button" className={active ? 'sorted' : ''}
+        aria-label={`Sort by ${field} ${active && sort.descending ? 'ascending' : 'descending'}`}
+        onClick={() => setSort({ field, descending: !active || !sort.descending })}>
+        {label}<Icon size={14}/>
+      </button>
+    );
+  }
+
   const [visibleCount, setVisibleCount] = useState(15);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const deleting = useRef(false);
+  const rows = useRef<HTMLDivElement>(null);
+  const positions = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const previous = positions.current;
+    const next = new Map<string, number>();
+    const motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let enteringRows = 0;
+    rows.current?.querySelectorAll<HTMLElement>('[data-row]').forEach(row => {
+      const id = row.dataset.row!;
+      const top = row.offsetTop;
+      next.set(id, top);
+      if (!motion) return;
+      const before = previous.get(id);
+      if (before === top) return;
+      const entering = before === undefined;
+      const offset = entering ? 15 : before - top;
+      // Stagger only newly inserted rows, restarting for each load-more batch.
+      const order = entering ? enteringRows++ : 0;
+      const delay = Math.min(order, 6) * 110 + Math.max(0, order - 6) * 40;
+      row.animate([
+        { transform: 'translateY(' + offset + 'px)', opacity: before === undefined ? 0 : 1 },
+        { transform: 'translateY(0)', opacity: 1 }
+      ], {
+        duration: entering ? 440 : 260, delay,
+        easing: 'cubic-bezier(.22,.75,.2,1)', fill: 'backwards'
+      });
+    });
+    positions.current = next;
+  }, [ordered, visibleCount, loading, expandedId]);
+
   const observer = useRef<IntersectionObserver | null>(null);
 
   const lastTransactionElementRef = useCallback(
@@ -657,38 +914,52 @@ const TransactionList: React.FC<TransactionListProps> = ({ transactions, loading
 
   // Called when user confirms deletion in modal
   const handleDeleteConfirmed = async () => {
-    if (!selectedId) return;
+    if (!selectedId || deleting.current) return;
+    deleting.current = true;
     try {
       await db.deleteTransaction(selectedId);
-      onDeleteCompleted(selectedId);
-
-      // For demo, you might want to just close modal:
       setIsConfirmOpen(false);
+      const row = rows.current?.querySelector<HTMLElement>('[data-row="' + CSS.escape(selectedId) + '"]');
+      if (row && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        await row.animate(
+          [{ opacity: 1 }, { opacity: 0, transform: 'translateX(12px)' }],
+          { duration: 150, easing: 'ease-in', fill: 'forwards' }
+        ).finished.catch(() => {});
+      }
+      setExpandedId(null);
+      onDeleteCompleted(selectedId);
       setSelectedId(null);
     } catch (error) {
       console.error("Failed to delete transaction:", error);
+      alert('Could not delete the transaction. Please try again.');
       setIsConfirmOpen(false);
       setSelectedId(null);
+    } finally {
+      deleting.current = false;
     }
   };
 
   const cancelDelete = () => {
+    if (deleting.current) return;
     setIsConfirmOpen(false);
     setSelectedId(null);
   };
 
   if (loading) {
     return (
-      <div className="text-center p-10 text-gray-500 dark:text-gray-400">
-        Loading transactions...
+      <div className="list-placeholder" role="status">
+        <span className="sr-only">Loading transactions…</span>
+        {[0, 1, 2, 3].map(index => (
+          <div key={index} aria-hidden="true"><i/><i/><i/></div>
+        ))}
       </div>
     );
   }
 
   if (transactions.length === 0) {
     return (
-      <div className="text-center p-10 bg-white dark:bg-gray-800 rounded-xl">
-        <h3 className="text-xl font-semibold text-gray-700 dark:text-gray-200">
+      <div className="text-center p-6 bg-white dark:bg-gray-800 rounded-xl">
+        <h3 className="text-base font-semibold text-gray-700 dark:text-gray-200">
           No Transactions Found
         </h3>
         <p className="text-gray-500 dark:text-gray-400 mt-2">
@@ -697,53 +968,58 @@ const TransactionList: React.FC<TransactionListProps> = ({ transactions, loading
       </div>
     );
   }
-
   return (
-    <div className="overflow-hidden transition-all duration-300">
-      <h1 className='text-lg sm:text-xl font-bold text-gray-800 dark:text-white mb-4'>Transactions ({transactions.length})</h1>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-1 overflow-y-auto">
-        {transactions.slice(0, visibleCount).map((tx, index) => {
-          const isLastElement = index === visibleCount - 1;
+    <div className="ledger">
+      <div className="entry headings">
+        <span>Activity <b>{transactions.length}</b></span>
+        <select className="mobile-order" aria-label="Sort transactions"
+          value={sort.field + (sort.descending ? '-desc' : '-asc')}
+          onChange={e => setSort({field: e.target.value.startsWith('date') ? 'date' : 'amount', descending: e.target.value.endsWith('desc')})}>
+          <option value="date-desc">Newest first</option>
+          <option value="date-asc">Oldest first</option>
+          <option value="amount-desc">Highest amount</option>
+          <option value="amount-asc">Lowest amount</option>
+        </select>
+        {sortControl('date', 'Date')}
+        <span className="method-heading">Payment mode</span>
+        {sortControl('amount', 'Amount')}
+      </div>
+      <div className="row-stack" ref={rows}>
+        {ordered.slice(0, visibleCount).map((tx, index) => {
+          const debit = tx.type === 'debit';
+          const expanded = expandedId === tx.uuid;
+          const Method = tx.paymentMode === 'cash' ? Banknote : Smartphone;
+          const type = debit ? 'Debit' : 'Credit';
+          const name = tx.counterparty || (debit ? 'Money paid' : 'Money received');
           return (
-            <div
-              key={tx.uuid || index}
-              className='py-4 pe-4 space-y-2'
-              ref={isLastElement ? lastTransactionElementRef : null}
-            >
-              <div className='border border-gray-300 dark:border-gray-700 rounded-3xl relative'>
-                <p className='text-xs text-white bg-indigo-600 px-3 py-1 rounded-xl absolute top-[-15px] right-2 justify-self-end capitalize'>
-                  {tx.paymentMode}
-                </p>
-                <div className='bg-white dark:bg-gray-800 rounded-3xl p-4'>
-                  <div className='flex justify-between'>
-                    <p className={`text-sm ${tx.type === 'debit' ? 'text-red-500 bg-red-100 dark:bg-red-900/50' : 'text-green-500 bg-green-100 dark:bg-green-900/50'} px-4 py-2 text-xs rounded-full text-center justify-self-center font-semibold`}>
-                      {tx.type.charAt(0).toUpperCase() + tx.type.slice(1)}
-                    </p>
-                    <p className={tx.type === 'debit' ? 'text-red-500 text-right' : 'text-green-500 text-right'}>
-                      {tx.type === 'debit' ? '-' : '+'}₹ {tx.amount}
-                    </p>
-                  </div>
-                  <div className='space-y-1 pt-4'>
-                    <p className='text-sm text-gray-500 dark:text-gray-400'>{tx.remarks}</p>
-                    <p className='text-xs text-gray-300 dark:text-gray-600'>{tx.counterparty}</p>
-                    {tx.refId && (
-                      <p className='text-xs text-gray-300 dark:text-gray-600'>Ref. Id.: {tx.refId}</p>
-                    )}
-                  </div>
-                </div>
-                <div className='flex justify-between px-4 py-3'>
-                  <p className='text-sm text-gray-500 dark:text-gray-400'>{tx.date} at {tx.time}</p>
-
-                  <button
-                    type='button'
-                    onClick={() => confirmDelete(tx.uuid)}
-                    className='p-1 px-2 text-sm text-red-500 hover:bg-red-600/10 rounded-full hover:text-red-600 dark:text-red-400 dark:hover:text-red-500'
-                  >
-                    Delete
+            <div key={tx.uuid || index} data-row={tx.uuid || index} className="ledger-item"
+              ref={index === visibleCount - 1 ? lastTransactionElementRef : null}>
+              <button type="button" className="entry transaction-line" aria-expanded={expanded}
+                onClick={() => setExpandedId(expanded ? null : tx.uuid)}>
+                <span className="identity">
+                  <Direction debit={debit}/>
+                  <span className="entry-copy">
+                    <strong>{name}</strong>
+                    <small className="row-note">{tx.remarks || (tx.refId ? 'Ref. ' + tx.refId : type)}</small>
+                  </span>
+                </span>
+                <span className="when">{displayDate(tx.date)}<small>{displayTime(tx.time)}</small></span>
+                <span className="mode capitalize">{tx.paymentMode ? <><Method size={15}/>{tx.paymentMode}</> : '—'}</span>
+                <strong className={debit ? 'paid' : 'received'}>{debit ? '−' : '+'}{formatCurrency(tx.amount)}</strong>
+                <ChevronDown className="disclosure" size={17}/>
+              </button>
+              {expanded && (
+                <div className="entry-details">
+                  <dl>
+                    <div><dt>Type</dt><dd>{type}</dd></div>
+                    {tx.refId && <div><dt>Reference ID</dt><dd>{tx.refId}</dd></div>}
+                    {tx.remarks && <div><dt>Remarks</dt><dd>{tx.remarks}</dd></div>}
+                  </dl>
+                  <button type="button" aria-label="Delete transaction" onClick={() => confirmDelete(tx.uuid)}>
+                    <Trash2 size={15}/>Delete
                   </button>
-
                 </div>
-              </div>
+              )}
             </div>
           );
         })}
@@ -770,170 +1046,151 @@ const TransactionList: React.FC<TransactionListProps> = ({ transactions, loading
   );
 };
 
-const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin, onSetPassword, hasPassword }) => {
-  const [password, setPassword] = useState('');
-  const [email, setEmail] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [error, setError] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+const sessionKey = 'transactionFlow.session';
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const success = await onLogin(email, password);
-    if (!success) {
-      setError('Incorrect credentials. Please try again.');
-      setTimeout(() => setError(''), 3000);
-    }
-  };
-
-  const handleSetPassword = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newPassword !== confirmPassword) {
-      setError('Passwords do not match');
-      return;
-    }
-    if (newPassword.length < 6) {
-      setError('Password must be at least 6 characters long');
-      return;
-    }
-    onSetPassword(email, newPassword);
-  };
-
+function PasswordField({label, name, login = false}: {label: string; name: string; login?: boolean}) {
+  const [visible, setVisible] = useState(false);
   return (
-    <div className="flex items-center justify-center min-h-screen bg-gray-100 dark:bg-gray-900">
-      <div className="w-full max-w-md pt-1 bg-gradient-to-r from-indigo-500  via-amber-500 to-pink-500 rounded-tr-[2.5rem] rounded-tl-[2.5rem] rounded-b-[2.5rem] shadow-2xl relative">
-        <div className="w-full max-w-md p-8 space-y-8 bg-white dark:bg-gray-800 rounded-[2.5rem]">
-          <div className="text-center">
-            <img className='absolute top-[-50px] left-1/2 transform -translate-x-1/2 size-20 rounded-full' src="./transactionflow-logo.png" alt="Transaction Flow Logo" />
-            <h1 className="text-3xl font-bold text-indigo-600">Transaction Flow</h1>
-            <p className="mt-2 text-gray-600 dark:text-gray-400">
-              {hasPassword
-                ? 'Please enter your email and password to continue.'
-                : 'Welcome! Please set email and password to continue.'}
-            </p>
-          </div>
-
-          {hasPassword ? (
-            <form onSubmit={handleLogin} className="space-y-6">
-              <div className="flex items-end mt-1">
-                <div className='w-full'>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Email</label>
-                  <input
-                    type="email"
-                    value={email}
-                    placeholder='Type your email here...'
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:border-indigo-500  focus:ring-indigo-500"
-                    required
-                  />
-                </div>
-              </div>
-              <div className="flex items-end mt-1">
-                <div className='w-full'>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Password</label>
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    placeholder='Type your password here...'
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:border-indigo-500  focus:ring-indigo-500"
-                    required
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  className="p-3 flex items-center text-sm leading-5"
-                >
-                  {showPassword ? <EyeOff className="h-5 w-5 text-gray-500" /> : <Eye className="h-5 w-5 text-gray-500" />}
-                </button>
-              </div>
-              <button
-                type="submit"
-                className="w-full flex justify-center items-center bg-indigo-600 text-white py-3 px-4 rounded-full font-semibold hover:bg-indigo-700 focus:outline-none focus:ring-0 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800 transition-all duration-300"
-              >
-                <LogIn className="h-5 w-5 mr-2" /> Login
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleSetPassword} className="space-y-6">
-              <div className="flex items-end mt-1">
-                <div className='w-full'>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Email</label>
-                  <input
-                    type="email"
-                    value={email}
-                    placeholder='Type your email here...'
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:border-indigo-500  focus:ring-indigo-500"
-                    required
-                  />
-                </div>
-              </div>
-              <div className="flex items-end mt-1">
-                <div className='w-full'>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">New Password</label>
-                  <input
-                    type={showNewPassword ? 'text' : 'password'}
-                    value={newPassword}
-                    placeholder='Type New Password'
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:outline-none focus:border-indigo-500  focus:ring-indigo-500"
-                    required
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowNewPassword((prev) => !prev)}
-                  className="p-3 flex items-center text-sm leading-5"
-                >
-                  {showNewPassword ? <EyeOff className="h-5 w-5 text-gray-500" /> : <Eye className="h-5 w-5 text-gray-500" />}
-                </button>
-              </div>
-              <div className="flex items-end mt-1">
-                <div className='w-full'>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Confirm Password</label>
-                  <input
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    value={confirmPassword}
-                    placeholder='Re-type New Password'
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full mt-1 p-2 rounded-lg text-gray-900 bg-transparent dark:text-white placeholder-gray-400 dark:placeholder-gray-600 border border-gray-300 dark:border-gray-600 focus:border-indigo-500 focus:ring-indigo-500"
-                    required
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmPassword((prev) => !prev)}
-                  className="p-3 flex items-center text-sm leading-5"
-                >
-                  {showConfirmPassword ? <EyeOff className="h-5 w-5 text-gray-500" /> : <Eye className="h-5 w-5 text-gray-500" />}
-                </button>
-              </div>
-              <button
-                type="submit"
-                className="w-full bg-indigo-600 text-white py-3 px-4 rounded-full font-semibold hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800 transition-all duration-300"
-              >
-                Set Password & Start
-              </button>
-            </form>
-          )}
-
-          {error && <p className="text-center text-red-500 text-sm mt-4">{error}</p>}
-        </div>
+    <div>
+      <label htmlFor={name}>{label}</label>
+      <div className="secret-field">
+        <LockKeyhole size={17} aria-hidden="true"/>
+        <input id={name} name={name} type={visible ? 'text' : 'password'} required
+          placeholder={login ? 'Enter your password' : name === 'confirm' ? 'Re-enter your password' : 'Create a password'}
+          autoComplete={login ? 'current-password' : 'new-password'}
+          aria-describedby={!login && name === 'password' ? 'password-help' : undefined}/>
+        <button type="button" aria-label={(visible ? 'Hide ' : 'Show ') + label.toLowerCase()}
+          onClick={() => setVisible(!visible)}>
+          {visible ? <EyeOff size={18}/> : <Eye size={18}/>}
+        </button>
       </div>
     </div>
   );
-};
+}
+
+function WalletArt() {
+  return (
+    <svg className="wallet-art" viewBox="0 0 420 260" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="leather" x2=".85" y2="1">
+          <stop stopColor="#498bff"/><stop offset="1" stopColor="#1747b6"/>
+        </linearGradient>
+        <linearGradient id="coin" x2=".55" y2="1">
+          <stop stopColor="#fff1a8"/><stop offset="1" stopColor="#ffb639"/>
+        </linearGradient>
+      </defs>
+      <g stroke="currentColor">
+        <ellipse cx="210" cy="137" rx="193" ry="76" transform="rotate(-14 210 137)" strokeDasharray="4 6"/>
+        <circle cx="210" cy="135" r="119"/><circle cx="210" cy="135" r="99"/>
+      </g>
+      <g transform="rotate(-7 210 150)">
+        <rect x="111" y="82" width="189" height="136" rx="19" fill="#102e6b"/>
+        <g transform="rotate(-14 189 111)">
+          <rect x="135" y="48" width="130" height="79" rx="9" fill="#31b890"/>
+          <rect x="139" y="43" width="130" height="79" rx="9" fill="#87efd1"/>
+          <rect x="147" y="51" width="114" height="63" rx="6" stroke="#36b390" strokeWidth="2"/>
+          <circle cx="204" cy="82" r="22" fill="#36b390"/>
+          <path d="M195 69h18m-18 7h18m-13-7c14 0 14 14 0 14h-4l13 13" stroke="white" strokeWidth="3" strokeLinecap="round"/>
+        </g>
+        <g transform="rotate(16 250 104)">
+          <rect x="177" y="66" width="117" height="72" rx="9" fill="#eef6ff"/>
+          <path d="M177 79h117v13H177z" fill="#769ce2"/>
+        </g>
+        <rect x="111" y="100" width="193" height="126" rx="18" fill="#133c98"/>
+        <rect x="111" y="95" width="193" height="126" rx="18" fill="url(#leather)"/>
+        <rect x="119" y="103" width="177" height="110" rx="13" stroke="#a8ccff" strokeDasharray="4 4"/>
+        <path d="M140 131h43l-11 7h-32zm15 10h9l-7 20h-9zm11 0h13l-15 7z" fill="#e0eeff"/>
+        <path d="M260 140h47a7 7 0 017 7v27a7 7 0 01-7 7h-47a20.5 20.5 0 010-41" fill="#112f70" stroke="#678ee4"/>
+        <circle cx="261" cy="160" r="8" fill="url(#coin)"/>
+      </g>
+      {[[101,192,32],[318,68,22]].map(([x,y,r], index) => (
+        <g key={x} transform={`translate(${x} ${y}) scale(${r / 32})`}>
+          <g className={index === 0 ? 'wallet-coin' : 'wallet-coin small-coin'}>
+            <circle cy="4" r="32" fill="#d7861b"/><circle r="32" fill="url(#coin)"/>
+            <circle r="26" stroke="#e39728" strokeWidth="2"/>
+            <path d="M-10-13h20m-20 7h20m-15-7c15 0 15 15 0 15h-4L6 16" stroke="#a85a10" strokeWidth="3.5" strokeLinecap="round"/>
+          </g>
+        </g>
+      ))}
+      <path d="M81 70v20M71 80h20m239 99v16m-8-8h16" stroke="#6299ff" strokeWidth="4" strokeLinecap="round"/>
+    </svg>
+  );
+}
+
+function LoginScreen({ onLogin, onSetPassword, hasPassword, isDarkMode, toggleDarkMode }: LoginScreenProps) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const data = new FormData(event.currentTarget);
+    const email = String(data.get('email')).trim();
+    const password = String(data.get('password'));
+    if (!hasPassword && password.length < 6) return setError('Use at least 6 characters.');
+    if (!hasPassword && password !== data.get('confirm')) return setError('Passwords do not match.');
+    setBusy(true);
+    try {
+      if (!hasPassword) await onSetPassword(email, password);
+      else if (!await onLogin(email, password)) setError('Incorrect email or password. Try again.');
+    } catch {
+      setError('Could not complete this request. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="flow auth-screen">
+      <div className="auth-brand">
+        <img src="./transactionflow-logo.png" alt="" width="34" height="34"/>
+        Transaction Flow
+        <button type="button" onClick={toggleDarkMode} aria-label="Toggle theme" aria-pressed={isDarkMode}
+          title={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}>
+          {isDarkMode ? <Sun size={19}/> : <Moon size={19}/>}
+        </button>
+      </div>
+      <div className="auth-layout">
+        <div className="auth-intro">
+          <WalletArt/>
+          <p>Track money in and out.</p>
+        </div>
+        <section className="auth-panel" aria-labelledby="auth-title">
+        <form onSubmit={submit} onChange={() => setError('')}>
+          <div>
+            <h1 id="auth-title">{hasPassword ? 'Welcome back' : 'Set up your account'}</h1>
+            <p>{hasPassword ? 'Sign in to view your transactions.' : 'Choose an email and password for this browser.'}</p>
+          </div>
+          <div>
+            <label htmlFor="email">Email address</label>
+            <div className="secret-field">
+              <Mail size={17} aria-hidden="true"/>
+              <input id="email" name="email" type="email" autoComplete="username" placeholder="you@example.com" required/>
+            </div>
+          </div>
+          <div>
+            <PasswordField label={hasPassword ? 'Password' : 'Create password'} name="password" login={hasPassword}/>
+            {!hasPassword && <small id="password-help">Use at least 6 characters.</small>}
+          </div>
+          {!hasPassword && <PasswordField label="Confirm password" name="confirm"/>}
+          {error && <p role="alert">{error}</p>}
+          <button type="submit" disabled={busy}>
+            {busy ? 'Please wait…' : hasPassword ? 'Sign in' : 'Set password'} <ArrowRight size={18}/>
+          </button>
+        </form>
+        <div className="auth-storage"><HardDrive size={16}/>Transactions are stored in this browser.</div>
+        </section>
+      </div>
+    </main>
+  );
+}
+
 
 // --- Main App Component ---
 export default function App() {
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
+
   const [allTransactions, setAllTransactions] = useState<Transaction[]>([]);
-  const [activeTab, setActiveTab] = useState<'transactions' | 'add'>('transactions');
+  const [adding, setAdding] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [filters, setFilters] = useState<Filters>({
@@ -947,15 +1204,27 @@ export default function App() {
 
   // Authentication State
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [hasPassword, setHasPassword] = useState(false);
+  const [hasPassword, setHasPassword] = useState<boolean | null>(null);
+  const [authError, setAuthError] = useState(false);
 
   useEffect(() => {
-    // Check for password on initial load
-    const checkPassword = async () => {
-      const storedHash = await db.get(CONFIG_STORE_NAME, 'passwordHash');
-      setHasPassword(!!storedHash);
+    let active = true;
+    const restoreSession = async () => {
+      try {
+        const [credential, session] = await Promise.all([
+          db.get<ConfigItem>(CONFIG_STORE_NAME, 'passwordHash'),
+          db.get<ConfigItem>(CONFIG_STORE_NAME, sessionKey),
+        ]);
+        if (!active) return;
+        const token = sessionStorage.getItem(sessionKey);
+        setIsAuthenticated(Boolean(credential && token && token === session?.value));
+        setHasPassword(Boolean(credential));
+      } catch {
+        if (active) setAuthError(true);
+      }
     };
-    checkPassword();
+    restoreSession();
+    return () => { active = false; };
   }, []);
 
   // Load saved theme on mount
@@ -971,21 +1240,31 @@ export default function App() {
   }, []);
 
   // Toggle handler
-  const toggleDarkMode = () => {
+  const toggleDarkMode = (event: React.MouseEvent<HTMLButtonElement>) => {
+    const root = document.documentElement;
     const newTheme = !isDarkMode;
-    setIsDarkMode(newTheme);
-    if (newTheme) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('theme', 'dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('theme', 'light');
+    const applyTheme = () => {
+      root.classList.toggle('dark', newTheme);
+      setIsDarkMode(newTheme);
+      localStorage.setItem('theme', newTheme ? 'dark' : 'light');
+    };
+    if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      applyTheme();
+      return;
     }
+
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    root.style.setProperty('--theme-origin', `${x}px ${y}px`);
+    root.style.setProperty('--theme-radius', `${Math.ceil(radius)}px`);
+    document.startViewTransition(() => flushSync(applyTheme));
   };
 
   const fetchData = async () => {
     if (!isAuthenticated) return;
-    setLoading(true);
+
 
     try {
       const data: Transaction[] = await db.getAllTransactions();
@@ -998,7 +1277,7 @@ export default function App() {
       setAllTransactions(sortedData);
 
       // Extract unique counterparties (users)
-      const users = [...new Set(data.map(tx => tx.counterparty))];
+      const users = [...new Set(data.map(tx => tx.counterparty || ""))];
       setUniqueUsers(users);
     } catch (error) {
       console.error('Failed to fetch transactions:', error);
@@ -1011,7 +1290,7 @@ export default function App() {
     fetchData();
   }, [isAuthenticated]);
 
-  useEffect(() => {
+  const transactions = useMemo(() => {
     let filtered = [...allTransactions];
 
     if (filters.startDate) {
@@ -1027,7 +1306,7 @@ export default function App() {
       filtered = filtered.filter(tx => tx.paymentMode === filters.paymentMode);
     }
     if (filters.searchTerm) {
-      const term = filters.searchTerm.toLowerCase();
+      const term = filters.searchTerm.trim().toLowerCase();
       filtered = filtered.filter(tx =>
         (tx.remarks && tx.remarks.toLowerCase().includes(term)) ||
         (tx.uuid && tx.uuid.toLowerCase().includes(term)) ||
@@ -1036,19 +1315,27 @@ export default function App() {
       );
     }
 
-    setTransactions(filtered);
+    return filtered;
   }, [filters, allTransactions]);
 
   const handleAddTransaction: (newTransaction: Transaction) => Promise<void> = async (newTransaction) => {
     await db.addTransaction(newTransaction);
-    fetchData(); // Refetch all data
+    await fetchData();
   };
 
   const handleDeleteCompleted = (deletedUuid: string) => {
-    setTransactions(prev => prev.filter(tx => tx.uuid !== deletedUuid));
+    setAllTransactions(prev => prev.filter(tx => tx.uuid !== deletedUuid));
   };
 
-  // --- Auth Handlers ---
+  const startSession = async (newAccount = false) => {
+    const existing = newAccount ? undefined : await db.get<ConfigItem>(CONFIG_STORE_NAME, sessionKey);
+    const saved = typeof existing?.value === 'string' ? existing.value : '';
+    const token = saved || uuidv4();
+    if (!saved) await db.set(CONFIG_STORE_NAME, { key: sessionKey, value: token });
+    sessionStorage.setItem(sessionKey, token);
+    setIsAuthenticated(true);
+  };
+
   const handleSetPassword: (email: string, newPassword: string) => Promise<void> = async (email, password) => {
     // In a real app, use a proper hashing library like bcrypt.
     // For this client-side example, a simple approach is used.
@@ -1056,7 +1343,7 @@ export default function App() {
     await db.set(CONFIG_STORE_NAME, { key: 'email', value: email });
     await db.set(CONFIG_STORE_NAME, { key: 'passwordHash', value: hash });
     setHasPassword(true);
-    setIsAuthenticated(true);
+    await startSession(true);
   };
 
   const handleLogin = async (email: string, password: string) => {
@@ -1067,7 +1354,7 @@ export default function App() {
 
     if (storedEmail && 'value' in storedEmail && storedHash && 'value' in storedHash) {
       if (storedEmail.value === email && storedHash.value === hash) {
-        setIsAuthenticated(true);
+        await startSession();
         return true;
       }
     }
@@ -1076,6 +1363,9 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    sessionStorage.removeItem(sessionKey);
+    setLoading(true);
+    setAllTransactions([]);
     setIsAuthenticated(false);
   };
 
@@ -1135,16 +1425,16 @@ export default function App() {
               refId = '',
             } = row;
 
-            if (uuid && date && time && type && paymentMode && amount && counterparty && remarks) {
+            if (uuid && date && time && type && amount) {
               const tx = {
                 uuid,
                 date,
                 time,
                 type: type.toLowerCase() as 'credit' | 'debit',
-                paymentMode: paymentMode.toLowerCase() as 'cash' | 'online',
+                paymentMode: (paymentMode || '').toLowerCase() as paymentModeType,
                 amount: parseFloat(amount),
-                counterparty,
-                remarks,
+                counterparty: counterparty || '',
+                remarks: remarks || '',
                 refId,
               };
 
@@ -1161,98 +1451,38 @@ export default function App() {
   };
 
   const handleExportPDF = async () => {
-    const loadScript = (src: string): Promise<void> => new Promise((resolve, reject) => {
-      const existingScript = document.querySelector(`script[src="${src}"]`);
-      if (existingScript) {
-        return resolve();
-      }
-
-      const script = document.createElement('script');
-      script.src = src;
-      script.async = true;
-      script.onload = () => resolve(); // ✅ fix here
-      script.onerror = () => reject(new Error(`Script load error for ${src}`));
-      document.head.appendChild(script);
-    });
-
     try {
-      await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
-      await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
-
-      const { jsPDF } = (window as any).jspdf;
-      const doc = new jsPDF();
-
-      // Title
-      doc.setFontSize(14);
-      doc.setTextColor(0, 0, 0);
-      doc.text("Transaction Report", 14, 16);
-
-      // Subtitle
-      doc.setFontSize(10);
-      doc.setTextColor(102, 51, 153); // Indigo-like color
-      doc.text("by Transaction Flow", 14, 23);
-
-      // Table
-      doc.autoTable({
-        startY: 30,
-        head: [['Date', 'Time', 'Payment Mode', 'Type', 'Ref ID', 'User', 'Remarks', 'Amount']],
-        body: transactions.map(tx => [
-          formatDate(tx.date),
-          tx.time,
-          tx.paymentMode,
-          tx.type,
-          { content: tx.refId || '-', styles: { halign: 'center' } },
-          { content: tx.counterparty, styles: { halign: 'left' } },
-          { content: tx.remarks, styles: { halign: 'left' } },
-          {
-            content: formatCurrency(tx.amount).replace('₹', ''),
-            styles: {
-              halign: 'right',
-              textColor: tx.type === 'credit' ? [40, 167, 69] : [220, 53, 69]
-            }
-          }
-        ]),
-        styles: {
-          fontSize: 8,
-          cellWidth: 'wrap',
-        },
-        columnStyles: {
-          7: { cellWidth: 25 }, // Amount column fixed width
-          4: { cellWidth: 20 }, // Ref ID
-          5: { cellWidth: 30 }, // User
-          6: { cellWidth: 40 }, // Remarks
-        },
-        didDrawPage: function (data: any) {
-          const pageCount = doc.internal.getNumberOfPages();
-          doc.setFontSize(9);
-          doc.setTextColor(150);
-          doc.text(`Page ${pageCount}`, data.settings.margin.left, doc.internal.pageSize.height - 10);
-        },
-      });
-
-      doc.save(`transactions_${formatDate(new Date())}.pdf`);
+      const { exportStatement } = await import('./statement');
+      exportStatement(transactions, filters, localDay(), displayDate, displayTime);
     } catch (error) {
       console.error("Error generating PDF:", error);
+      alert("Could not create the PDF. Please try again.");
     }
   };
 
+  if (authError) return (
+    <main className="flow auth-screen">
+      <div role="alert">Could not open local data. <button className="underline" onClick={() => location.reload()}>Try again</button></div>
+    </main>
+  );
+  if (hasPassword === null) return <main className="flow auth-screen" aria-busy="true" />;
   if (!isAuthenticated) {
-    return <LoginScreen onLogin={handleLogin} onSetPassword={handleSetPassword} hasPassword={hasPassword} />;
+    return <LoginScreen onLogin={handleLogin} onSetPassword={handleSetPassword} hasPassword={hasPassword} isDarkMode={isDarkMode} toggleDarkMode={toggleDarkMode} />;
   }
 
   return (
-    <div className="bg-gray-100 dark:bg-gray-900 min-h-screen font-sans text-gray-900 dark:text-gray-100 transition-colors duration-300">
-      <header className="bg-white/70 dark:bg-gray-800/70 backdrop-blur-lg sticky top-0 z-10 shadow-md shadow-gray-200`">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center py-4">
+    <div className="flow min-h-screen">
+      <header>
+        <div className="max-w-6xl mx-auto px-3 sm:px-8">
+          <div className="flex justify-between items-center py-1.5">
             <div className='flex items-center'>
               <img src="./transactionflow-logo.png" alt="Transaction Flow Logo" className="h-10 w-10 rounded-full inline-block mr-2" />
-              <h1 className="text-lg sm:text-2xl font-bold text-indigo-600 dark:text-indigo-400">Transaction Flow</h1>
+              <h1 className="font-bold">Transaction Flow</h1>
             </div>
             <div className="flex items-center space-x-2">
               <Tooltip text={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}>
                 <button
-                  onClick={toggleDarkMode}
+                  aria-label="Toggle theme" aria-pressed={isDarkMode} onClick={toggleDarkMode}
                   className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
                 >
                   {isDarkMode ? (
@@ -1263,7 +1493,7 @@ export default function App() {
                 </button>
               </Tooltip>
               <Tooltip text="Logout">
-                <button onClick={handleLogout} className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors">
+                <button aria-label="Log out" onClick={handleLogout} className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors">
                   <LogOut className="size-5 text-red-500" />
                 </button>
               </Tooltip>
@@ -1272,62 +1502,37 @@ export default function App() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 space-y-8">
-        <div className='flex items-center justify-center'>
-          <div className='flex items-center justify-center gap-1 border border-gray-200 dark:border-gray-700 rounded-full'>
-            {/* Transactions Tab */}
-            <div
-              onClick={() => setActiveTab('transactions')}
-              className={`cursor-pointer flex items-center gap-1 px-4 p-2 rounded-full transition-colors
-      ${activeTab === 'transactions'
-                  ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white'
-                  : 'hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-900 dark:text-white'}
-    `}
-            >
-              <svg className='size-6' viewBox="0 0 24 24" fill="none">
-                <path d="M8 8H20M11 12H20M14 16H20M4 8H4.01M7 12H7.01M10 16H10.01" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              <p className='text-sm'>Transactions</p>
-            </div>
-
-            {/* Add Tab */}
-            <div
-              onClick={() => setActiveTab('add')}
-              className={`cursor-pointer flex items-center gap-1 px-4 p-2 rounded-full transition-colors
-              ${activeTab === 'add'
-                  ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white'
-                  : 'hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-900 dark:text-white'}
-              `}
-            >
-              <svg className='size-6' viewBox="0 0 24 24" fill="none">
-                <path d="M6 12H12M12 12H18M12 12V18M12 12V6" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              <p className='text-sm'>Add New</p>
-            </div>
-          </div>
+      <main className="max-w-6xl mx-auto px-3 sm:px-8 py-3 sm:py-5 space-y-3 sm:space-y-4">
+        <div className="page-title">
+          <h2>Transactions</h2>
+          <button aria-haspopup="dialog" onClick={() => setAdding(true)}>
+            <Plus size={18}/>Add<span className="hidden sm:inline">transaction</span>
+          </button>
         </div>
 
-        {activeTab === 'transactions' && (
-          <>
-            <SummaryWidget transactions={transactions} />
-            <FilterControls
-              filters={filters}
-              setFilters={setFilters}
-              counterpartys={uniqueUsers}
-              onExportCSV={handleExportCSV}
-              onImportCSV={handleImportCSV}
-              onExportPDF={handleExportPDF}
-            />
-            <TransactionList
-              transactions={transactions}
-              loading={loading}
-              onDeleteCompleted={handleDeleteCompleted}
-            />
-          </>
-        )}
-
-        {activeTab === 'add' && (
-          <TransactionForm onAddTransaction={handleAddTransaction} counterpartys={uniqueUsers} />
+        {loading ? (
+          <div className="totals summary-placeholder" aria-hidden="true">
+            <div className="balance"><i/><i/></div><div><i/><i/></div><div><i/><i/></div>
+          </div>
+        ) : <SummaryWidget transactions={transactions} />}
+        <section className="records">
+          <FilterControls
+            filters={filters}
+            setFilters={setFilters}
+            resultCount={transactions.length}
+            onExportCSV={handleExportCSV}
+            onImportCSV={handleImportCSV}
+            onExportPDF={handleExportPDF}
+          />
+          <TransactionList
+            transactions={transactions}
+            loading={loading}
+            onDeleteCompleted={handleDeleteCompleted}
+          />
+        </section>
+        {adding && (
+          <TransactionForm onAddTransaction={handleAddTransaction} counterpartys={uniqueUsers}
+            onDismiss={() => setAdding(false)} />
         )}
 
       </main>
