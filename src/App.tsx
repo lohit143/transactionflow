@@ -1,32 +1,20 @@
+import { displayDate, displayTime } from './ledgerFormat';
 import React, { useState, useMemo, useLayoutEffect, useEffect, useRef, useCallback, type ReactNode } from 'react';
 
 import { flushSync } from 'react-dom';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { v4 as uuidv4 } from 'uuid';
-import { Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, Clock3, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Banknote, Smartphone, Check, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, LogOut, Eye, EyeOff, FileText, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
+import { CloudAccount, CloudReturn } from './CloudAccount';
+import { clearCloud, disconnect, redirect } from './cloud';
+import BackupDialog from './BackupDialog';
+import Sharing from './Sharing';
+import { Share2, Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, Clock3, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Banknote, Smartphone, Check, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, LogOut, Eye, EyeOff, FileText, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
 import { emailError, passwordError, hashPassword, verifyPassword, sessionDigest } from './auth';
+import PasswordStrength from './PasswordStrength';
 import Papa from 'papaparse';
 
-export type TransactionType = 'credit' | 'debit';
-export type paymentModeType = 'cash' | 'online' | '';
-export type DBValue = Transaction | ConfigItem;
-
-export interface Transaction {
-  uuid: string;
-  date: string;
-  time: string;
-  amount: number;
-  type: TransactionType;
-  paymentMode: paymentModeType;
-  counterparty: string;
-  remarks: string;
-  refId?: string;
-}
-
-export interface ConfigItem {
-  key: string;
-  value: unknown;
-}
+import { findAccount, forAccount, createAccount, sessionKey, type Account, type Transaction, type paymentModeType } from './storage';
+export type { Transaction, TransactionType, paymentModeType } from './storage';
 
 export interface TransactionFormProps {
   onAddTransaction: (tx: Transaction) => Promise<void>;
@@ -66,6 +54,7 @@ export interface FilterControlsProps {
   filters: Filters;
   setFilters: React.Dispatch<React.SetStateAction<Filters>>;
   resultCount: number;
+  onBackup: () => void;
   onExportCSV: () => void;
   onExportPDF: () => Promise<void>;
   onImportCSV: (file: File) => void;
@@ -74,6 +63,7 @@ export interface FilterControlsProps {
 export interface TransactionListProps {
   transactions: Transaction[];
   loading: boolean;
+  db: ReturnType<typeof forAccount>;
   onDeleteCompleted: (deletedUuid: string) => void;
 }
 
@@ -92,112 +82,6 @@ interface ConfirmModalProps {
   onCancel: () => void;
 }
 
-// --- Database Utility (IndexedDB) ---
-const DB_NAME = 'TransactionDB';
-const DB_VERSION = 1;
-const STORE_NAME = 'transactions';
-const CONFIG_STORE_NAME = 'config';
-
-const openDB = (): Promise<IDBDatabase> => {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-
-    request.onupgradeneeded = (event) => {
-      const db = (event.target as IDBOpenDBRequest).result;
-
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        const store = db.createObjectStore(STORE_NAME, { keyPath: 'uuid' });
-        store.createIndex('date', 'date', { unique: false });
-        store.createIndex('time', 'time', { unique: false });
-        store.createIndex('type', 'type', { unique: false });
-        store.createIndex('paymentMode', 'paymentMode', { unique: false });
-        store.createIndex('counterparty', 'counterparty', { unique: false });
-        store.createIndex('remarks', 'remarks', { unique: false });
-        store.createIndex('refId', 'refId', { unique: false });
-      }
-
-      if (!db.objectStoreNames.contains(CONFIG_STORE_NAME)) {
-        db.createObjectStore(CONFIG_STORE_NAME, { keyPath: 'key' });
-      }
-    };
-
-    request.onsuccess = (event) => {
-      const db = (event.target as IDBOpenDBRequest).result;
-      resolve(db);
-    };
-
-    request.onerror = (event) => {
-      reject((event.target as IDBOpenDBRequest).error);
-    };
-  });
-};
-
-// Add both records atomically. A stale setup tab must never overwrite an account.
-async function createAccount(email: string, hash: string) {
-  const connection = await openDB();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = connection.transaction(CONFIG_STORE_NAME, 'readwrite');
-      const store = tx.objectStore(CONFIG_STORE_NAME);
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error);
-      store.add({ key: 'email', value: email });
-      store.add({ key: 'passwordHash', value: hash });
-    });
-  } finally {
-    connection.close();
-  }
-}
-
-const db = {
-  async get<T = DBValue>(storeName: string, key: string): Promise<T | undefined> {
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(storeName, 'readonly');
-      const store = transaction.objectStore(storeName);
-      const request = store.get(key);
-      request.onsuccess = () => resolve(request.result as T);
-      request.onerror = (event) => reject((event.target as IDBRequest).error);
-    });
-  },
-
-  async set<T = DBValue>(storeName: string, value: T): Promise<IDBValidKey> {
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(storeName, 'readwrite');
-      const store = transaction.objectStore(storeName);
-      const request = store.put(value);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = (event) => reject((event.target as IDBRequest).error);
-    });
-  },
-
-  async addTransaction(tx: Transaction): Promise<IDBValidKey> {
-    return this.set<Transaction>(STORE_NAME, tx);
-  },
-
-  async getAllTransactions(): Promise<Transaction[]> {
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readonly');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.getAll();
-      request.onsuccess = () => resolve(request.result as Transaction[]);
-      request.onerror = (event) => reject((event.target as IDBRequest).error);
-    });
-  },
-
-  async deleteTransaction(uuid: string): Promise<void> {
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.delete(uuid);
-      request.onsuccess = () => resolve();
-      request.onerror = (event) => reject((event.target as IDBRequest).error);
-    });
-  },
-};
 
 // --- Helper Functions ---
 const formatDate = (date: string | number | Date) => {
@@ -216,12 +100,7 @@ function twoDigits(n: number) {
   return String(n).padStart(2, '0');
 }
 
-function displayTime(time: string) {
-  const match = /^(\d{1,2}):([0-5]\d)(?::\d{2})?$/.exec(time);
-  if (!match || Number(match[1]) > 23) return time;
-  const hour = Number(match[1]);
-  return (hour % 12 || 12) + ':' + match[2] + (hour >= 12 ? ' PM' : ' AM');
-}
+
 
 const formatCurrentTime = () => {
   const now = new Date();
@@ -737,6 +616,7 @@ const FilterControls: React.FC<FilterControlsProps> = ({
   filters,
   setFilters,
   resultCount,
+  onBackup,
   onExportCSV,
   onExportPDF,
   onImportCSV,
@@ -819,6 +699,7 @@ const FilterControls: React.FC<FilterControlsProps> = ({
               }}>
               <FileText size={16}/>{exporting ? 'Saving…' : 'Export PDF'}
             </button>
+            <button onClick={() => { closeFiles(); onBackup(); }}><HardDrive size={16}/>Backup &amp; restore</button>
           </div>}
         </div>
       </div>
@@ -862,16 +743,7 @@ const FilterControls: React.FC<FilterControlsProps> = ({
   );
 };
 
-const ledgerDate = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
-});
-
-function displayDate(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : ledgerDate.format(date);
-}
-
-const TransactionList: React.FC<TransactionListProps> = ({ transactions, loading, onDeleteCompleted }) => {
+const TransactionList: React.FC<TransactionListProps> = ({ db, transactions, loading, onDeleteCompleted }) => {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [sort, setSort] = useState<{ field: 'date' | 'amount'; descending: boolean }>({
     field: 'date', descending: true,
@@ -1056,18 +928,19 @@ const TransactionList: React.FC<TransactionListProps> = ({ transactions, loading
   );
 };
 
-const sessionKey = 'transactionFlow.session';
+const sessionEmail = sessionKey + '.email';
 
-function PasswordField({label, name, login = false, error}: {label: string; name: string; login?: boolean; error?: string}) {
+function PasswordField({label, name, login = false, error, shake = false, onValueChange}: {label: string; name: string; login?: boolean; error?: string; shake?: boolean; onValueChange?: (value: string) => void}) {
   const [visible, setVisible] = useState(false);
   return (
     <div>
       <label htmlFor={name}>{label}</label>
-      <div className="secret-field">
+      <div className={`secret-field ${error && shake ? 'field-shake' : ''}`}>
         <LockKeyhole size={17} aria-hidden="true"/>
         <input id={name} name={name} type={visible ? 'text' : 'password'} required
           placeholder={login ? 'Enter your password' : name === 'confirm' ? 'Re-enter your password' : 'Create a password'}
           autoComplete={login ? 'current-password' : 'new-password'}
+          onChange={onValueChange ? event => onValueChange(event.target.value) : undefined}
           aria-invalid={!!error} aria-describedby={error ? name + '-error' : !login && name === 'password' ? 'password-help' : undefined}/>
         <button type="button" aria-label={(visible ? 'Hide ' : 'Show ') + label.toLowerCase()}
           onClick={() => setVisible(!visible)}>
@@ -1117,10 +990,31 @@ function BloomScene() {
   );
 }
 
-function LoginScreen({ onLogin, onSetPassword, hasPassword, isDarkMode, toggleDarkMode }: LoginScreenProps) {
+function LoginScreen({ onLogin, onSetPassword, hasPassword: existing, isDarkMode, toggleDarkMode }: LoginScreenProps) {
   const [error, setError] = useState('');
+  const [hasPassword, setLogin] = useState(existing);
+  const [draftEmail, setDraftEmail] = useState('');
+  const [draftPassword, setDraftPassword] = useState('');
+  const [draftConfirm, setDraftConfirm] = useState('');
   const [issues, setIssues] = useState<Record<string, string>>({});
+  const [isShaking, setIsShaking] = useState(false);
+  const shakeTimer = useRef<number | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (shakeTimer.current) window.clearTimeout(shakeTimer.current);
+    };
+  }, []);
+
+  function triggerShake() {
+    if (shakeTimer.current) window.clearTimeout(shakeTimer.current);
+    setIsShaking(false);
+    requestAnimationFrame(() => {
+      setIsShaking(true);
+      shakeTimer.current = window.setTimeout(() => setIsShaking(false), 450);
+    });
+  }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1132,11 +1026,12 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword, isDarkMode, toggleDa
     const fields = {
       email: emailError(email, hasPassword) || (form.querySelector<HTMLInputElement>('#email')?.validity.typeMismatch ? 'Enter a valid email address.' : ''),
       password: passwordError(password, email, hasPassword),
-      confirm: !hasPassword && password !== data.get('confirm') ? 'Passwords do not match.' : '',
+      confirm: !hasPassword ? (!data.get('confirm') ? 'Confirm your password.' : password !== data.get('confirm') ? 'Passwords do not match.' : '') : '',
     };
     setIssues(fields);
     const first = Object.entries(fields).find(([, message]) => message);
     if (first) {
+      triggerShake();
       form.querySelector<HTMLInputElement>('#' + first[0])?.focus();
       return;
     }
@@ -1145,7 +1040,10 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword, isDarkMode, toggleDa
     try {
       if (!hasPassword) await onSetPassword(email, password);
       else if (!await onLogin(email, password)) setError('Incorrect email or password. Try again.');
-    } catch {
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'ConstraintError') {
+        return setError('This email already has a local account. Sign in instead.');
+      }
       setError('Could not access your local account. Reload the page and try again.');
     } finally {
       setBusy(false);
@@ -1165,7 +1063,7 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword, isDarkMode, toggleDa
       </div>
       <div className="auth-layout">
         <section className="auth-panel" aria-labelledby="auth-title">
-        <form noValidate onSubmit={submit} onChange={event => {
+        <form key={String(hasPassword)} noValidate onSubmit={submit} onChange={event => {
           setError('');
           const name = (event.target as HTMLInputElement).name;
           setIssues(prev => ({...prev, [name]: '', ...(name === 'password' ? {confirm: ''} : {})}));
@@ -1176,22 +1074,44 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword, isDarkMode, toggleDa
           </div>
           <div>
             <label htmlFor="email">Email address</label>
-            <div className="secret-field">
+            <div className={`secret-field ${issues.email && isShaking ? 'field-shake' : ''}`}>
               <Mail size={17} aria-hidden="true"/>
               <input id="email" name="email" type="email" autoComplete="username" placeholder="you@example.com" required autoCapitalize="none" spellCheck={false}
+                onChange={event => setDraftEmail(event.target.value)}
                 aria-invalid={!!issues.email} aria-describedby={issues.email ? "email-error" : undefined}/>
             </div>
             {issues.email && <p role="alert" id="email-error">{issues.email}</p>}
           </div>
           <div>
-            <PasswordField label={hasPassword ? 'Password' : 'Create password'} name="password" error={issues.password} login={hasPassword}/>
-            {!hasPassword && !issues.password && <small id="password-help">Use 15 to 128 characters. Try several unrelated words.</small>}
+            <PasswordField label={hasPassword ? 'Password' : 'Create password'} name="password" error={issues.password} login={hasPassword}
+              shake={isShaking} onValueChange={hasPassword ? undefined : setDraftPassword}/>
+            {!hasPassword && <div id="password-help"><PasswordStrength password={draftPassword} email={draftEmail} /></div>}
           </div>
-          {!hasPassword && <PasswordField label="Confirm password" name="confirm" error={issues.confirm}/>}
+          {!hasPassword && (
+            <div>
+              <PasswordField label="Confirm password" name="confirm" error={issues.confirm} shake={isShaking} onValueChange={setDraftConfirm}/>
+              {!issues.confirm && draftConfirm.length > 0 && (
+                <p className={`pw-match ${draftConfirm === draftPassword ? 'match' : 'mismatch'}`} role={draftConfirm !== draftPassword ? 'alert' : undefined}>
+                  {draftConfirm === draftPassword ? 'Passwords match.' : 'Passwords do not match.'}
+                </p>
+              )}
+            </div>
+          )}
           {error && <p role="alert">{error}</p>}
           <button type="submit" disabled={busy}>
             {busy ? 'Please wait…' : hasPassword ? 'Sign in' : 'Set password'} <ArrowRight size={18}/>
           </button>
+          {existing && (
+            <button type="button" className="font-semibold py-1" disabled={busy} onClick={() => {
+              setIssues({});
+              setError('');
+              setDraftPassword('');
+              setDraftConfirm('');
+              setLogin(!hasPassword);
+            }}>
+              {hasPassword ? 'Create another local account' : 'Back to sign in'}
+            </button>
+          )}
         </form>
         <div className="auth-storage"><HardDrive size={16}/>Transactions are stored in this browser.</div>
         </section>
@@ -1203,8 +1123,17 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword, isDarkMode, toggleDa
 
 // --- Main App Component ---
 export default function App() {
+  // Unmount the entire workspace on logout, including pending reads, filters and dialogs.
+  const [generation, reset] = useState(0);
+  if (redirect) return <CloudReturn/>;
+  return <Workspace key={generation} onExit={() => reset(value => value + 1)} />;
+}
+
+function Workspace({ onExit }: { onExit: () => void }) {
 
   const [allTransactions, setAllTransactions] = useState<Transaction[]>([]);
+  const [backup, setBackup] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isDarkMode, setIsDarkMode] = useState(false);
@@ -1218,7 +1147,8 @@ export default function App() {
   const [uniqueUsers, setUniqueUsers] = useState<string[]>([]);
 
   // Authentication State
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [account, setAccount] = useState<Account>();
+  const db = useMemo(() => account && forAccount(account), [account]);
   const [hasPassword, setHasPassword] = useState<boolean | null>(null);
   const [authError, setAuthError] = useState(false);
 
@@ -1226,16 +1156,15 @@ export default function App() {
     let active = true;
     const restoreSession = async () => {
       try {
-        const [credential, session] = await Promise.all([
-          db.get<ConfigItem>(CONFIG_STORE_NAME, 'passwordHash'),
-          db.get<ConfigItem>(CONFIG_STORE_NAME, sessionKey),
-        ]);
-        if (!active) return;
+        const primary = await findAccount();
         const token = sessionStorage.getItem(sessionKey);
-        const restored = credential && token && crypto.subtle && (await sessionDigest(token)) === session?.value;
-        if (!active) return;
-        setIsAuthenticated(Boolean(restored));
-        setHasPassword(Boolean(credential));
+        const email = sessionStorage.getItem(sessionEmail);
+        const owner = email === null ? primary : await findAccount(email);
+        if (owner && token && crypto.subtle &&
+            await sessionDigest(token) === await forAccount(owner).session() && active) {
+          setAccount(owner);
+        }
+        if (active) setHasPassword(Boolean(primary));
       } catch {
         if (active) setAuthError(true);
       }
@@ -1279,8 +1208,8 @@ export default function App() {
     document.startViewTransition(() => flushSync(applyTheme));
   };
 
-  const fetchData = async () => {
-    if (!isAuthenticated) return;
+  const fetchData = useCallback(async () => {
+    if (!db) return;
 
 
     try {
@@ -1301,11 +1230,11 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [db]);
 
   useEffect(() => {
     fetchData();
-  }, [isAuthenticated]);
+  }, [fetchData]);
 
   const transactions = useMemo(() => {
     let filtered = [...allTransactions];
@@ -1336,47 +1265,49 @@ export default function App() {
   }, [filters, allTransactions]);
 
   const handleAddTransaction: (newTransaction: Transaction) => Promise<void> = async (newTransaction) => {
+    if (!db) return;
     await db.addTransaction(newTransaction);
+    window.dispatchEvent(new Event('ledger-change'));
     await fetchData();
   };
 
   const handleDeleteCompleted = (deletedUuid: string) => {
+    window.dispatchEvent(new Event('ledger-change'));
     setAllTransactions(prev => prev.filter(tx => tx.uuid !== deletedUuid));
   };
 
-  const startSession = async () => {
+  const startSession = async (owner: Account) => {
     const token = uuidv4();
-    await db.set(CONFIG_STORE_NAME, { key: sessionKey, value: await sessionDigest(token) });
+    await forAccount(owner).saveSession(await sessionDigest(token));
+    clearCloud();
+    sessionStorage.setItem(sessionEmail, owner.email);
     sessionStorage.setItem(sessionKey, token);
-    setIsAuthenticated(true);
+    setAccount(owner);
   };
 
   const handleSetPassword = async (email: string, password: string) => {
-    await createAccount(email.toLowerCase(), await hashPassword(password));
+    if (await findAccount(email)) throw new DOMException('Duplicate account', 'ConstraintError');
+    const owner = await createAccount(email, await hashPassword(password), Boolean(hasPassword));
     setHasPassword(true);
-    await startSession();
+    await startSession(owner);
   };
 
   const handleLogin = async (email: string, password: string) => {
-    const [account, credential] = await Promise.all([
-      db.get<ConfigItem>(CONFIG_STORE_NAME, 'email'),
-      db.get<ConfigItem>(CONFIG_STORE_NAME, 'passwordHash'),
-    ]);
-    if (typeof credential?.value !== 'string' || typeof account?.value !== 'string') return false;
-    const valid = await verifyPassword(password, credential.value);
-    if (!valid || email.toLowerCase() !== account.value.toLowerCase()) return false;
-    if (!credential.value.includes('$')) {
-      await db.set(CONFIG_STORE_NAME, {key: 'passwordHash', value: await hashPassword(password)});
-    }
-    await startSession();
+    const owner = await findAccount(email);
+    if (!owner) return false;
+    const storage = forAccount(owner);
+    const hash = await storage.password();
+    if (typeof hash !== 'string' || !await verifyPassword(password, hash)) return false;
+    if (!hash.includes('$')) await storage.updatePassword(await hashPassword(password));
+    await startSession(owner);
     return true;
   };
 
   const handleLogout = () => {
+    if (account) disconnect(account.id);
     sessionStorage.removeItem(sessionKey);
-    setLoading(true);
-    setAllTransactions([]);
-    setIsAuthenticated(false);
+    sessionStorage.removeItem(sessionEmail);
+    onExit();
   };
 
   // --- Data Handlers ---
@@ -1413,6 +1344,7 @@ export default function App() {
   };
 
   const handleImportCSV = (file: File) => {
+    if (!db) return;
     const reader = new FileReader();
 
     reader.onload = async (event: ProgressEvent<FileReader>) => {
@@ -1422,7 +1354,8 @@ export default function App() {
         header: true,
         skipEmptyLines: true,
         complete: async (results) => {
-          for (const row of results.data as any[]) {
+          const batch: Transaction[] = [];
+          for (const row of results.data as Record<string, string>[]) {
             const {
               uuid,
               date,
@@ -1448,11 +1381,18 @@ export default function App() {
                 refId,
               };
 
-              await db.addTransaction(tx);
+              batch.push(tx);
             }
           }
 
-          fetchData();
+          try {
+            await db.importTransactions(batch);
+            window.dispatchEvent(new Event('ledger-change'));
+          } catch {
+            alert("Import failed. No transactions were changed.");
+            return;
+          }
+          await fetchData();
         },
       });
     };
@@ -1472,11 +1412,11 @@ export default function App() {
 
   if (authError) return (
     <main className="flow auth-screen">
-      <div role="alert">Could not open local data. <button className="underline" onClick={() => location.reload()}>Try again</button></div>
+      <div role="alert">Could not open local data. Close other Transaction Flow tabs and retry. <button className="underline" onClick={() => location.reload()}>Try again</button></div>
     </main>
   );
   if (hasPassword === null) return <main className="flow auth-screen" aria-busy="true" />;
-  if (!isAuthenticated) {
+  if (!account || !db) {
     return <LoginScreen onLogin={handleLogin} onSetPassword={handleSetPassword} hasPassword={hasPassword} isDarkMode={isDarkMode} toggleDarkMode={toggleDarkMode} />;
   }
 
@@ -1487,9 +1427,19 @@ export default function App() {
           <div className="flex justify-between items-center py-1.5">
             <div className='flex items-center'>
               <img src="./transactionflow-logo.png" alt="Transaction Flow Logo" className="h-10 w-10 rounded-full inline-block mr-2" />
-              <h1 className="font-bold">Transaction Flow</h1>
+              <div>
+                <h1 className="font-bold leading-tight">Transaction Flow</h1>
+                <button type="button" className="account-switch" onClick={handleLogout}
+                  title={account.email + ' · Switch account'} aria-label={'Switch account, signed in as ' + account.email}>
+                  {account.email}
+                </button>
+              </div>
             </div>
             <div className="flex items-center space-x-2">
+              <CloudAccount account={account} onSync={fetchData}/>
+              <Tooltip text="Share transactions">
+                <button aria-label="Share transactions" aria-haspopup="dialog" onClick={() => setSharing(true)}><Share2 size={17}/></button>
+              </Tooltip>
               <Tooltip text={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}>
                 <button
                   aria-label="Toggle theme" aria-pressed={isDarkMode} onClick={toggleDarkMode}
@@ -1502,7 +1452,7 @@ export default function App() {
                   )}
                 </button>
               </Tooltip>
-              <Tooltip text="Logout">
+              <Tooltip text="Log out or switch account">
                 <button aria-label="Log out" onClick={handleLogout} className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors">
                   <LogOut className="size-5 text-red-500" />
                 </button>
@@ -1530,6 +1480,7 @@ export default function App() {
             filters={filters}
             setFilters={setFilters}
             resultCount={transactions.length}
+            onBackup={() => setBackup(true)}
             onExportCSV={handleExportCSV}
             onImportCSV={handleImportCSV}
             onExportPDF={handleExportPDF}
@@ -1537,9 +1488,12 @@ export default function App() {
           <TransactionList
             transactions={transactions}
             loading={loading}
+            db={db}
             onDeleteCompleted={handleDeleteCompleted}
           />
         </section>
+        {backup && <BackupDialog email={account.email} db={db} onClose={() => setBackup(false)} onRestore={fetchData}/>}
+        {sharing && <Sharing transactions={transactions} db={db} onDismiss={() => setSharing(false)}/>}
         {adding && (
           <TransactionForm onAddTransaction={handleAddTransaction} counterpartys={uniqueUsers}
             onDismiss={() => setAdding(false)} />

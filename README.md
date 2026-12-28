@@ -96,3 +96,40 @@ npm run dev
 - [src/App.tsx](src/App.tsx) — Core application logic, IndexedDB wrapper, dashboard widgets, form, filters, and transaction list.
 - [src/index.css](src/index.css) — Tailwind directives and custom `@keyframes shake` animation.
 - [package.json](package.json) — Dependencies and npm scripts.
+
+## Install and use offline
+
+Open the production site over HTTPS while online. Keep it open until the first download finishes (about 5 MB before compression). Use Install app in Chrome or Edge, or Share > Add to Home Screen in Safari. Installation is optional. Try reopening offline before travelling.
+
+The service worker caches the app, both login themes and the PDF export tools. Transactions and local accounts stay in IndexedDB. Clearing site data can erase them. Save an encrypted backup for each account before clearing storage or changing browsers.
+
+To pick up updates, open the site online, then close all Transaction Flow tabs and app windows and reopen it. Updates wait for open windows to close so an unfinished entry is not interrupted.
+
+For local testing, run `npm run build` followed by `npm run preview`. Development mode does not register a worker. Run `npm run test:offline` with Chrome installed to test a production build in a temporary profile.
+
+## Encrypted transaction backup and restore
+
+1. Open **Import / Export → Backup & restore** for each local account. Choose a separate passphrase of 15–128 characters. Keep it in a password manager. Download the .tfb file and keep it outside browser storage.
+2. Verify the file with **Restore → Preview backup** before removing any local data. Preview never writes to storage. Backup includes every active transaction in that account regardless of filters, plus the account email and export date. It excludes deleted entries, login credentials, sessions, settings, sync metadata and local shares.
+3. On a new browser, first create a local account with the same email. Its login password may be different. Turn off Auto sync for that pair. Select the file, enter the backup passphrase and review the counts.
+4. Choose **Restore missing entries**. Existing UUIDs, including edited entries and pending deletions, are kept. An interrupted write rolls back. Restoring does not contact Supabase. Later manual sync or re-enabling Auto sync includes restored entries and may require conflict review.
+
+The 32 MiB limit applies to the encrypted file. The TFB1 format uses Web Crypto AES-256-GCM with a fresh 12-byte IV and a PBKDF2-SHA256 key derived with 600,000 iterations and a random 16-byte salt. A lost passphrase cannot be recovered. Only .tfb files are encrypted by this feature. IndexedDB records, CSV and PDF exports are not encrypted. Email matching helps avoid accidental account mix-ups. Anyone with the backup and passphrase can read it.
+
+## Optional cloud storage
+
+Local login works without Supabase. To use optional authentication, unlock a local account and choose the cloud icon. Sign in with separate cloud credentials or create an account, confirm the email and sign in. The reset link changes only the cloud password. Verification and recovery links return to the site root. Allow the exact production and development origins in Supabase Auth and configure SMTP before opening signup to external users.
+
+The tab stores the cloud session in sessionStorage for the current local account. Reopening the panel verifies or refreshes it when online. Disconnect or local logout clears it immediately. Remote session revocation is best effort and unavailable offline. The client uses a public publishable key. Never put an administrative key in the web app.
+
+Choose **Sync now** in Cloud account to exchange all transactions for the current account, including filtered entries and deletions. Auto sync defaults to off. Without opt-in, signing in, editing, reconnecting and restarting never trigger transaction transfers. Local credentials and shared snapshots stay on this device. The first sync reserves a one-to-one account pairing in this browser, even if the transfer is interrupted. Disconnecting does not remove the pairing or either copy.
+
+A transaction keeps its UUID across devices. Retrying after a lost response compares both copies before writing. Different UUIDs remain distinct even with identical amounts and dates. The server keeps soft-deleted rows for other devices. Conflicting edits to the same UUID are skipped rather than overwritten. Open Cloud account to review both copies. Keep local writes your device copy to the cloud. Keep cloud replaces the local copy. Choosing a deletion removes the entry. Changed revisions require a fresh review. For an interrupted sync, reconnect and choose **Sync now** again. The Chrome offline test intercepts Supabase Auth and transaction requests and exercises signup, confirmation, reset, sign-in and disconnect without delivering emails.
+
+Enable **Auto sync** in Cloud account to start syncing the entire ledger, including deletions, for this local and cloud account pair in this browser. The choice persists across login sessions. While signed in and visible the app checks after changes, reconnecting, returning to the tab and every five minutes. Closing the app pauses sync. You can switch it off offline and keep using Sync now. Turning it off cannot undo writes already committed. A conflict count on the cloud icon indicates entries awaiting review.
+
+The transactionflow production project received the schema in supabase/migrations/20261227000100_transactions.sql through SQL Editor. Do not run it again there. Before enabling CLI or GitHub migration deployment, compare the deployed schema and reconcile version 20261227000100 with the remote migration history.
+
+For a fresh Supabase project apply the migration once. Each authenticated user owns a separate set of transaction identifiers. Omit user_id on insert. For edits, filter by uuid and the last known version, then check that one row changed. Set deleted_at to mark a deletion. Pull deletion markers as well as live rows. Filter deleted_at IS NULL for reports. The server maintains revision numbers and timestamps.
+
+Run npm test to exercise local storage and the SQL migration in isolated PostgreSQL with simulated Supabase roles. Run npm run test:offline for the Chrome offline workflow.
