@@ -9,7 +9,9 @@ export function useManualOrAutoSync(account: Account, refresh: () => Promise<voi
   const preference = uid ? 'transactionFlow.auto.' + account.id + '.' + uid : ''
   const [enabled, setEnabled] = useState(() => !!preference && localStorage.getItem(preference) === 'on')
   const [running, setRunning] = useState(false)
-  const incoming = useIncomingChanges(account, uid, running)
+  const incomingStamp = useIncomingChanges(account, uid, running)
+  const incoming = Boolean(incomingStamp)
+  const scheduleAuto = useRef<(() => void) | null>(null)
   const [message, setMessage] = useState('')
   const [conflicts, setConflicts] = useState<Conflict[]>([])
   const current = useRef<AbortController | null>(null)
@@ -95,12 +97,14 @@ export function useManualOrAutoSync(account: Account, refresh: () => Promise<voi
         timer = window.setTimeout(() => void run(undefined, true), 1100)
       }
     }
+    scheduleAuto.current = schedule
     schedule()
     const interval = window.setInterval(schedule, 300_000)
     document.addEventListener('visibilitychange', schedule)
     window.addEventListener('online', schedule)
     window.addEventListener('ledger-change', schedule)
     return () => {
+      scheduleAuto.current = null
       window.clearTimeout(timer)
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', schedule)
@@ -108,6 +112,11 @@ export function useManualOrAutoSync(account: Account, refresh: () => Promise<voi
       window.removeEventListener('ledger-change', schedule)
     }
   }, [enabled, preference, run])
+
+  // Rejoining after a failed sync can report the same pending revision again.
+  useEffect(() => {
+    if (incomingStamp) scheduleAuto.current?.()
+  }, [incomingStamp])
 
   return { enabled, toggle, running, incoming, message, conflicts, run, changeSession, stop }
 }

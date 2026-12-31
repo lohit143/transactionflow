@@ -45,7 +45,7 @@ async function probe(owner: Account, uid: string, previous: string | undefined, 
 }
 
 export function useIncomingChanges(owner: Account, uid: string | undefined, running: boolean) {
-  const [marked, setMarked] = useState<string>()
+  const [marked, setMarked] = useState<{ uid: string; stamp: string }>()
   useEffect(() => {
     if (!uid || running) return
     let stamp: string | undefined
@@ -88,7 +88,7 @@ export function useIncomingChanges(owner: Account, uid: string | undefined, runn
         const result = await probe(owner, uid, stamp, controller.signal)
         if (result && !controller.signal.aborted && credentials(owner.id)?.uid === uid) {
           stamp = result.stamp
-          setMarked(result.pending ? uid : undefined)
+          setMarked(result.pending ? { uid, stamp: result.stamp } : undefined)
         }
         if (!controller.signal.aborted) await subscribe()
       } catch {
@@ -117,5 +117,5 @@ export function useIncomingChanges(owner: Account, uid: string | undefined, runn
       window.removeEventListener('focus', check)
     }
   }, [owner, uid, running])
-  return !!uid && marked === uid
+  return marked?.uid === uid ? marked?.stamp : undefined
 }

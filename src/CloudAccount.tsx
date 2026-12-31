@@ -235,7 +235,7 @@ function Panel({ owner, onClose, sync, unified, signIn }: { signIn?: () => void;
         {sync && (connected || pending) && <>
           {sync.incoming && <p className="incoming-note"><i aria-hidden="true" className="incoming-dot"/>Changes from another device are ready to sync.</p>}
           <label className="auto-control">
-            <span>Auto sync<small>{sync.enabled ? 'On changes, on reconnect and every 5 minutes while visible.' : 'Only sync when you choose Sync now.'}</small></span>
+            <span>Auto sync<small>{sync.enabled ? 'On changes from any device, on reconnect and every 5 minutes while visible.' : 'Only sync when you choose Sync now.'}</small></span>
             <input type="checkbox" role="switch" aria-label="Auto sync" checked={sync.enabled} disabled={!sync.enabled && (!online || !connected)}
               onChange={e => sync.toggle(e.target.checked)}/>
           </label>

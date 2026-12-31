@@ -257,12 +257,15 @@ try {
   assert.equal(writes, 1);
   const firstRow = [...cloudRows.values()][0];
   const incoming = page.locator('.sync-tools .incoming-dot');
-  const checkIncoming = async () => {
-    const count = transfers;
+  const notifyDevice = () => {
     const topic='realtime:tf-sync:'+user.id;
     const socket=[...listeners].find(([,t])=>t===topic)?.[0];
     assert.ok(socket,'private sync channel connected');
     socket.send(JSON.stringify([null,null,topic,'broadcast',{type:'broadcast',event:'changed',payload:{}}]));
+  };
+  const checkIncoming = async () => {
+    const count = transfers;
+    notifyDevice();
     await incoming.waitFor({state:'attached',timeout:3000});
     assert.equal(transfers,count,'checking metadata must not transfer transactions');
     await page.locator('.incoming-note').waitFor();
@@ -334,6 +337,21 @@ try {
   await initialAuto;
   await page.getByText(/Up to date/).waitFor();
   await button('Close cloud account').click();
+  const remoteAuto = {...firstRow, uuid:'auto-remote', version:1, deleted_at:null};
+  for (const amount of [654,655,null]) {
+    await waitForSubscription();
+    if (amount) remoteAuto.amount = amount;
+    else remoteAuto.deleted_at = new Date().toISOString();
+    remoteAuto.version++;
+    cloudRows.set(remoteAuto.uuid, remoteAuto);
+    notifyDevice();
+    const lines = page.locator('.transaction-line');
+    if (amount) await lines.filter({hasText:amount+'.00'}).waitFor({timeout:6000});
+    else await lines.first().waitFor({state:'detached',timeout:6000});
+    await incoming.waitFor({state:'detached',timeout:3000});
+    assert.equal(writes,2,'remote changes should not be uploaded again');
+  }
+  console.log('Realtime auto receive, update and deletion passed.');
   await context.setOffline(true);
   await button('Add transaction').click();
   await page.getByPlaceholder('0.00').fill('456');
