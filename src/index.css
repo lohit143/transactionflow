@@ -687,6 +687,16 @@ body:has(.new-dialog[open]) { overflow: hidden; }
 }
 @media (max-width: 760px) { .auth-panel input { font-size: 16px; } }
 .auth-panel input::placeholder { color: var(--muted); opacity: 1; }
+.pair-hint {
+  padding: 12px 14px;
+  border: 1px solid var(--control-line);
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.pair-hint strong { font-size: 14px; }
+.auth-panel #otp { font-variant-numeric: tabular-nums; letter-spacing: .14em; }
+.auth-panel #otp::placeholder { letter-spacing: normal; }
+.auth-panel button[type=button]:disabled { cursor: default; color: var(--muted); }
 .secret-field { position: relative; }
 .secret-field > svg { position: absolute; top: 50%; transform: translateY(-50%); left: 13px; color: var(--muted); pointer-events: none; }
 .secret-field input { padding-inline: 40px 44px; }

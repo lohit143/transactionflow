@@ -422,6 +422,7 @@ try {
   assert.ok(requests.every(req => new URL(req.url()).pathname.startsWith('/auth/v1/') &&
     !req.postData()?.includes('offline@example.org') && !req.postData()?.includes('Test phrase for offline only!72')));
   let profile = 'newuser@example.org';
+  await context.route('https://*.supabase.co/rest/v1/rpc/read_device_pairing',route=>route.fulfill({body:'null',contentType:'application/json'}));
   let registered = false;
   let emails = 0;
   let updates = 0;

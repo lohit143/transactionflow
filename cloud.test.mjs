@@ -3,6 +3,39 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 
+test('device approvals require confirmed identity, isolate envelopes and expire', async t => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  const id = '11111111-1111-4111-8111-111111111111';
+  await db.exec(`
+    create role anon;
+    create role authenticated;
+    create schema auth;
+    create table auth.users(id uuid primary key, email_confirmed_at timestamptz);
+    insert into auth.users values ('${id}', null);
+    create function auth.uid() returns uuid language sql stable as
+      $$ select current_setting('request.jwt.claim.sub', true)::uuid $$;
+    set request.jwt.claim.sub = '${id}';
+  `);
+  await db.exec(await readFile('supabase/migrations/20270101000100_device_pairing.sql','utf8'));
+  const approve = "select public.approve_device(repeat('a',64), repeat('x',250))";
+  const read = async (key='a') => (await db.query('select public.read_device_pairing(repeat($1,64)) as value',[key])).rows[0].value;
+  await db.exec('set role anon');
+  await assert.rejects(db.query(approve), {code:'42501'});
+  await db.exec('set role authenticated');
+  await assert.rejects(db.query(approve), /Invalid pairing/);
+  await db.exec('reset role; update auth.users set email_confirmed_at=now(); set role authenticated');
+  await db.query(approve);
+  await db.exec('set role anon');
+  await assert.rejects(db.query('select * from tf_private.pairings'), {code:'42501'});
+  assert.equal(await read('b'),null);
+  assert.equal(await read(),'x'.repeat(250));
+  await db.exec("reset role; update tf_private.pairings set expires_at=now(); set role anon");
+  assert.equal(await read(),null);
+  await db.exec('reset role; delete from auth.users');
+  assert.equal((await db.query('select * from tf_private.pairings')).rows.length,0);
+});
+
 test('cloud grants and RLS isolate owners, protect revisions and preserve tombstones', async t => {
   const db = new PGlite();
   t.after(() => db.close());

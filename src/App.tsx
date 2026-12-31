@@ -1,3 +1,4 @@
+import { pendingDevice, pairingCode, forgetDevice } from './pairing';
 import { displayDate, displayTime } from './ledgerFormat';
 import React, { useState, useMemo, useLayoutEffect, useEffect, useRef, useCallback, type ReactNode } from 'react';
 
@@ -6,7 +7,7 @@ import { useForm, type SubmitHandler } from 'react-hook-form';
 import { v4 as uuidv4 } from 'uuid';
 import { CloudAccount, CloudReturn } from './CloudAccount';
 import type { Session } from '@supabase/supabase-js';
-import { requestEmailCheck, checkVerifiedEmail, listenForEmail, cloudClient, cloudError, remember, clearCloud, connectProfile, credentials, disconnect, redirect } from './cloud';
+import { receiveApproval, confirmOtp, clearRequest, requestEmailCheck, checkVerifiedEmail, listenForEmail, cloudClient, cloudError, remember, clearCloud, connectProfile, credentials, disconnect, redirect } from './cloud';
 import BackupDialog from './BackupDialog';
 import Sharing from './Sharing';
 import { Share2, Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, Clock3, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Banknote, Smartphone, Check, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, LogOut, Eye, EyeOff, FileText, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
@@ -997,23 +998,76 @@ const emailLink = typeof redirect === 'object' && redirect.kind === 'email' ? re
 
 function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: LoginScreenProps) {
   const [error, setError] = useState('');
-  const [step, setStep] = useState<'email' | 'checking' | 'sent' | 'login' | 'create'>(emailLink && !linkConsumed ? 'checking' : 'email');
+  const [device, setDevice] = useState(() => emailLink ? undefined : pendingDevice());
+  const [step, setStep] = useState<'email' | 'checking' | 'sent' | 'login' | 'create' | 'pair' | 'approved'>(emailLink && !linkConsumed ? 'checking' : device ? 'sent' : 'email');
   const [verified, setVerified] = useState<EmailCheck>();
   const hasPassword = step === 'login';
   const enteringPassword = hasPassword || step === 'create';
-  const [draftEmail, setDraftEmail] = useState('');
+  const [draftEmail, setDraftEmail] = useState(device?.email ?? '');
   const [draftPassword, setDraftPassword] = useState('');
   const [draftConfirm, setDraftConfirm] = useState('');
-  const [emailChannel, setEmailChannel] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+  const [busy, setBusy] = useState(false);
+
+  const finishCheck = useCallback((result: EmailCheck) => {
+    if (device) {
+      clearRequest(device);
+      forgetDevice();
+      setDevice(undefined);
+    }
+    setError('');
+    setDraftEmail(result.email);
+    setVerified(result);
+    setStep(result.pairing ? 'pair' : result.hasPassword ? 'login' : 'create');
+  }, [device]);
 
   useEffect(() => {
-    if (step !== 'sent' || !emailChannel) return;
-    return listenForEmail(emailChannel, draftEmail, result => {
-      setError('');
-      setVerified(result);
-      setStep(result.hasPassword ? 'login' : 'create');
-    }, () => setError('Continue in the tab opened by your email link.'));
-  }, [step, emailChannel, draftEmail]);
+    if (step !== 'sent' || !device) return;
+    const controller = new AbortController();
+    const {signal} = controller;
+    const stop = listenForEmail(device.channel, device.email, finishCheck,
+      () => setError('Continue in the tab opened by your email link.'));
+    let checking = false;
+    let failures = 0;
+    async function poll() {
+      if (!device || checking || document.hidden || !navigator.onLine || signal.aborted || busy) return;
+      checking = true;
+      try {
+        const result = await receiveApproval(device, signal);
+        if (result && !signal.aborted && Date.now() < device.expires) finishCheck(result);
+        failures = 0;
+      } catch {
+        if (!signal.aborted && ++failures === 3) setError('Device pairing unavailable. Use the email code if you have not opened the link.');
+      }
+      finally { checking = false; }
+    }
+    function tick() {
+      if (!device) return;
+      const remaining = device.expires - Date.now();
+      setCooldown(Math.max(0, Math.ceil((remaining - 540000) / 1000)));
+      if (remaining <= 0 && !busy) {
+        clearRequest(device);
+        forgetDevice();
+        setDevice(undefined);
+        setStep('email');
+        setError('Device pairing expired. Request a new email to continue.');
+      }
+    }
+    tick();
+    void poll();
+    const timer = window.setInterval(poll, 4000);
+    const clock = window.setInterval(tick, 1000);
+    document.addEventListener('visibilitychange', poll);
+    window.addEventListener('online', poll);
+    return () => {
+      controller.abort();
+      stop?.();
+      window.clearInterval(timer);
+      window.clearInterval(clock);
+      document.removeEventListener('visibilitychange', poll);
+      window.removeEventListener('online', poll);
+    };
+  }, [step, device, finishCheck, busy]);
 
   useEffect(() => {
     if (!emailLink || step !== 'checking') return;
@@ -1023,9 +1077,7 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
       if (!active) return;
       linkConsumed = true;
       verification = undefined;
-      setDraftEmail(result.email);
-      setVerified(result);
-      setStep(result.hasPassword ? 'login' : 'create');
+      finishCheck(result);
     }).catch(() => {
       if (!active) return;
       setStep('email');
@@ -1034,12 +1086,10 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
       setError('Could not verify your account. Open the latest link in the same browser or request a new one.');
     });
     return () => { active = false; };
-  }, [step]);
+  }, [step, finishCheck]);
   const [issues, setIssues] = useState<Record<string, string>>({});
   const [isShaking, setIsShaking] = useState(false);
   const shakeTimer = useRef<number | null>(null);
-  const [busy, setBusy] = useState(false);
-
   useEffect(() => {
     return () => {
       if (shakeTimer.current) window.clearTimeout(shakeTimer.current);
@@ -1057,7 +1107,7 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || step === 'checking') return;
+    if (busy || step === 'checking' || step === 'approved') return;
     setError('');
     const data = new FormData(event.currentTarget);
     const email = String(data.get('email')).trim().toLowerCase();
@@ -1078,6 +1128,22 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
     if (!window.crypto?.subtle) return setError('Open this app over HTTPS or localhost to continue.');
     setBusy(true);
     try {
+      if (step === 'pair') {
+        if (!verified?.pairing || !(event.nativeEvent as SubmitEvent).submitter) return;
+        try {
+          await verified.pairing.approve();
+          setVerified(undefined);
+          setStep('approved');
+        } catch { setError('Could not pair devices. Retry or continue here.'); }
+        return;
+      }
+      if (step === 'sent') {
+        const code = String(data.get('otp')).trim();
+        if (!/^\d{6,10}$/.test(code)) return setError('Enter the numeric code from your email.');
+        try { finishCheck(await confirmOtp(email, code)); }
+        catch { setError('Code invalid or expired. Check the latest email.'); }
+        return;
+      }
       if (!enteringPassword) {
         const owner = await findAccount(email);
         setDraftEmail(email);
@@ -1090,7 +1156,7 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
         if (invalid) return setIssues({email: invalid});
         if (!navigator.onLine) return setStep('create');
         try {
-          setEmailChannel(await requestEmailCheck(email));
+          setDevice(await requestEmailCheck(email));
           setStep('sent');
         } catch (reason) { setError(cloudError(reason)); }
         return;
@@ -1098,8 +1164,8 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
       if (verified) {
         if (email !== verified.email || await findAccount(email)) return setError('Return to the email step and try again.');
         if (!hasPassword) {
-          const { error } = await verified.auth.updateUser({ password, data: { tf_password_pending: false } });
-          if (error) return setError('Could not set your password. Try a stronger password or request a new link.');
+          try { await verified.setPassword(password); }
+          catch { return setError('Could not set your password. Try a stronger password or request a new link.'); }
           setVerified({...verified, hasPassword: true});
           setStep('login');
         }
@@ -1138,10 +1204,12 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
           setIssues(prev => ({...prev, [name]: '', ...(name === 'password' ? {confirm: ''} : {})}));
         }}>
           <div>
-            <h1 id="auth-title">{{email:'Welcome', checking:'Checking your account', sent:'Check your inbox', login:'Welcome back', create:'Set your password'}[step]}</h1>
+            <h1 id="auth-title">{{email:'Welcome', checking:'Checking your account', sent:'Check your inbox', pair:'Approve your other device?', approved:'Device approved', login:'Welcome back', create:'Set your password'}[step]}</h1>
             <p>{step === 'email' ? 'Enter your email to sign in or get started.' :
               step === 'checking' ? 'Verifying your email...' :
-              step === 'sent' ? 'Open the link in this browser to continue. Check your spam folder if it hasn’t arrived.' :
+              step === 'sent' ? 'Enter your email code or open the link in the same email.' :
+              step === 'pair' ? 'Only approve if you started this request and the number matches the one on your other device. Approval gives that device access to your account.' :
+              step === 'approved' ? 'Return to your original device. Keep the app open and online to continue.' :
               hasPassword ? 'Enter your password to continue.' :
               verified ? 'Choose a password to use on all your devices.' : 'You’re offline. Set a password for this device. Sign in online to connect with the same credentials.'}</p>
           </div>
@@ -1155,6 +1223,21 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
             </div>
             {issues.email && <p role="alert" id="email-error">{issues.email}</p>}
           </div>
+          {step === 'sent' && device && <>
+            <div>
+              <label htmlFor="otp">Email code</label>
+              <input key={device.channel} id="otp" name="otp" inputMode="numeric" autoComplete="one-time-code"
+                placeholder="Enter code from email" maxLength={10} readOnly={busy}/>
+            </div>
+            <div className="pair-hint">
+              <strong>Device number {pairingCode(device.mailbox)}</strong>
+              <small>Opening the link elsewhere? Match this number there within 10 minutes. Keep this screen open.</small>
+            </div>
+          </>}
+          {step === 'pair' && verified?.pairing && <div className="pair-hint">
+            <strong>Device number {verified.pairing.code}</strong>
+            <small>If the numbers differ, close this tab.</small>
+          </div>}
           {enteringPassword && <div>
             <PasswordField label={hasPassword ? 'Password' : 'Create password'} name="password" error={issues.password} login={hasPassword}
               shake={isShaking} onValueChange={hasPassword ? undefined : setDraftPassword}/>
@@ -1171,9 +1254,18 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
             </div>
           )}
           {error && <p role="alert">{error}</p>}
-          {step !== 'checking' && <button type="submit" disabled={busy}>
-            {busy ? 'Please wait…' : step === 'email' ? 'Continue' : step === 'sent' ? 'Resend link' : hasPassword ? 'Sign in' : 'Set password'} <ArrowRight size={18}/>
+          {step !== 'checking' && step !== 'approved' && <button type="submit" disabled={busy}>
+            {busy ? 'Please wait…' : step === 'email' ? 'Continue' : step === 'sent' ? 'Verify code' : step === 'pair' ? 'Numbers match, approve' : hasPassword ? 'Sign in' : 'Set password'} <ArrowRight size={18}/>
           </button>}
+          {step === 'pair' && verified && <button type="button" disabled={busy}
+            onClick={() => finishCheck({...verified, pairing:undefined})}>Continue on this device only</button>}
+          {step === 'sent' && <button type="button" disabled={busy || cooldown > 0} onClick={async () => {
+            setBusy(true);
+            setError('');
+            try { setDevice(await requestEmailCheck(draftEmail)); }
+            catch (reason) { setError(cloudError(reason)); }
+            finally { setBusy(false); }
+          }}>{cooldown ? 'Resend email in ' + cooldown + 's' : 'Resend email'}</button>}
           {hasPassword && navigator.onLine && <button type="button" disabled={busy} onClick={async () => {
             setBusy(true);
             try {
@@ -1189,6 +1281,7 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
               setError('');
               setDraftPassword('');
               setDraftConfirm('');
+              if (device) { clearRequest(device); forgetDevice(); setDevice(undefined); }
               setVerified(undefined);
               setStep('email');
             }}>
