@@ -1,4 +1,42 @@
 import type { Session } from '@supabase/supabase-js'
+import { forAccount, type Account } from './storage'
+
+export function cloudError(reason: unknown) {
+  const error = reason as { code?: string; status?: number }
+  if (error?.code === 'over_email_send_rate_limit') return 'Email limit reached. Try again later. Your entries are safe on this device.'
+  if (error?.status === 429) return 'Too many requests. Wait before trying again.'
+  if (error?.code === 'email_not_confirmed') return 'Confirm your email, then sign in again to enable sync.'
+  if (error?.code === 'invalid_credentials') return 'Incorrect cloud email or password. If you already have an account, try resetting your cloud password.'
+  return 'Cloud unavailable. Your entries stay on this device. Try Sync later.'
+}
+
+// Only profiles created with the unified setup may reuse a local login for Auth.
+// A missing or incorrect cloud password must never overwrite an existing account.
+export async function connectProfile(owner: Account, password: string) {
+  const db = forAccount(owner)
+  const setup = await db.setup()
+  if (!setup || !navigator.onLine) return ''
+  try {
+    const client = await supabaseClient(AbortSignal.timeout(8000))
+    const email = owner.email
+    const login = await client.auth.signInWithPassword({ email, password })
+    const result = setup === 'new' && login.error?.code === 'invalid_credentials'
+      ? await client.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + '/' } })
+      : login
+    if (result.error) throw result.error
+    const session = result.data.session
+    if (!session) {
+      await db.saveSetup('verify')
+      return 'Check your email for a confirmation link, then sign in again. Already registered? Use your existing password in Sync.'
+    }
+    if (session.user.email?.toLowerCase() !== email.toLowerCase()) return 'Cloud email mismatch. Sync is paused.'
+    await db.saveSetup('connected')
+    remember(owner.id, session)
+    return ''
+  } catch (reason) {
+    return cloudError(reason)
+  }
+}
 
 // Public browser configuration. RLS controls access to the project.
 const url = 'https://tyskavvewmztmepetnnm.supabase.co'

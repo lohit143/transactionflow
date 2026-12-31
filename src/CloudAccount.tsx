@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useManualOrAutoSync } from './useManualOrAutoSync'
-import { Cloud, CloudCheck, Eye, EyeOff, X, Monitor, RefreshCw, ChevronDown, Unplug } from 'lucide-react'
-import { cloudClient, credentials, disconnect, remember, redirect, clearCloud } from './cloud'
-import { emailError, passwordError } from './auth'
+import { Cloud, Eye, EyeOff, X, Monitor, RefreshCw, ChevronDown, Unplug } from 'lucide-react'
+import { cloudClient, credentials, disconnect, remember, redirect, clearCloud, connectProfile, cloudError } from './cloud'
+import { forAccount } from './storage'
+import { verifyPassword, emailError, passwordError } from './auth'
 import PasswordStrength from './PasswordStrength'
 import type { Account, Transaction } from './storage'
 
@@ -20,30 +21,46 @@ export function CloudReturn() {
       <section className="cloud-body max-w-md mx-auto">
         <h1 className="text-lg font-semibold">Transaction Flow</h1>
         <p>{redirect === 'expired' ? 'This link is invalid or expired. Request a new link.' :
-          'Email confirmed. Open Cloud account after local login to sign in.'}</p>
+          'Email confirmed. Return to the app and sign in to enable sync.'}</p>
         <a href="/" className="underline">Return to app</a>
       </section>}
   </main>
 }
 
-export function CloudAccount({ account, onSync }: { account: Account; onSync: () => Promise<void> }) {
+export function CloudAccount({ account, onSync, unified, onConnected }: { onConnected: () => void; unified: boolean; account: Account; onSync: () => Promise<void> }) {
   const [open, setOpen] = useState(false)
   const sync = useManualOrAutoSync(account, onSync)
   const saved = credentials(account.id)
   return <>
-    <button className="relative" aria-label="Cloud account" title="Cloud account" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-      {saved ? <CloudCheck/> : <Cloud/>}
-      {sync.conflicts.length > 0 && <span className="conflict-dot" title="Review sync conflicts">{sync.conflicts.length}</span>}
-    </button>
-    {open && createPortal(<div className="flow"><Panel owner={account} sync={sync} onClose={() => setOpen(false)}/></div>, document.body)}
+    <div className="sync-tools">
+      {saved && <button aria-label="Sync transactions" title="Sync now" disabled={sync.running}
+        onClick={() => navigator.onLine ? void sync.run() : setOpen(true)}>
+        <RefreshCw className={sync.running ? 'motion-safe:animate-spin' : ''}/><span>Sync</span>
+      </button>}
+      <button className="relative" aria-label="Sync settings" title="Sync settings" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        {saved ? <ChevronDown/> : <><RefreshCw/><span>Sync</span></>}
+        {sync.conflicts.length > 0 && <span className="conflict-dot">{sync.conflicts.length}</span>}
+      </button>
+    </div>
+    {!open && sync.message && <SyncStatus message={sync.message}/>}
+    {open && createPortal(<div className="flow"><Panel unified={unified} owner={account} sync={sync} onClose={() => { setOpen(false); if (credentials(account.id)) onConnected() }}/></div>, document.body)}
   </>
 }
 
-function Panel({ owner, onClose, sync }: { owner?: Account; sync?: ReturnType<typeof useManualOrAutoSync>; onClose: () => void }) {
+function SyncStatus({ message }: { message: string }) {
+  const [visible, setVisible] = useState(true)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(false), 5000)
+    return () => window.clearTimeout(timer)
+  }, [])
+  return visible ? <div role="status" className="sync-status">{message}</div> : null
+}
+
+function Panel({ owner, onClose, sync, unified }: { unified?: boolean; owner?: Account; sync?: ReturnType<typeof useManualOrAutoSync>; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const changeSession = sync?.changeSession
   const [mode, setMode] = useState<Mode>(owner ? 'login' : 'reset')
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(unified && owner ? owner.email : '')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -175,6 +192,16 @@ function Panel({ owner, onClose, sync }: { owner?: Account; sync?: ReturnType<ty
         setNotice('If your account is eligible, check your inbox for a reset link.')
         return
       }
+      if (owner && unified && mode === 'login') {
+        const hash = await forAccount(owner).password()
+        if (typeof hash === 'string' && await verifyPassword(passwordValue, hash)) {
+          const message = await connectProfile(owner, passwordValue)
+          if (message || !credentials(owner.id)) return setNotice(message || 'Reconnect to finish setup.')
+          changeSession?.()
+          setConnected(owner.email)
+          return
+        }
+      }
       const { data, error } = mode === 'signup'
         ? await auth.signUp({ email: address, password: passwordValue, options: { emailRedirectTo: destination } })
         : await auth.signInWithPassword({ email: address, password: passwordValue })
@@ -183,15 +210,13 @@ function Panel({ owner, onClose, sync }: { owner?: Account; sync?: ReturnType<ty
         change('login')
         setNotice('Check your inbox to confirm your email, then sign in.')
       } else if (owner) {
+        if (unified) await forAccount(owner).saveSetup('connected')
         remember(owner.id, data.session)
         changeSession?.()
         setConnected(data.session.user.email || address)
       }
     } catch (reason) {
-      const code = (reason as { code?: string })?.code
-      setError(code === 'invalid_credentials' ? 'Incorrect cloud email or password.' :
-        code === 'email_not_confirmed' ? 'Confirm your email before signing in.' :
-        'Cloud request failed. Check your connection or email settings and try again later.')
+      setError(cloudError(reason))
     } finally { setBusy(false) }
   }
 
@@ -199,23 +224,23 @@ function Panel({ owner, onClose, sync }: { owner?: Account; sync?: ReturnType<ty
   return <dialog ref={ref} className={'new-dialog cloud-panel' + (managing ? ' sync-panel' : '')} aria-labelledby="cloud-title"
     onCancel={e => { e.preventDefault(); if (!busy) onClose() }}>
     <div className="dialog-heading">
-      <h2 id="cloud-title">{owner ? 'Cloud account' : 'Reset cloud password'}</h2>
+      <h2 id="cloud-title">{owner ? 'Sync settings' : 'Reset cloud password'}</h2>
       {managing && <span className="connection-state" data-ready={online && !!connected}>
         {!online ? 'Offline' : connected ? 'Connected' : error ? 'Unverified' : 'Checking…'}
       </span>}
       <button disabled={busy} aria-label="Close cloud account" onClick={onClose}><X size={18}/></button>
     </div>
     <div className="cloud-body">
-      {owner && !managing && <p>Local account · {owner.email}</p>}
-      {owner && !managing && <p>Sync is manual unless you previously enabled auto sync for this account pair.</p>}
+      {owner && !managing && <p>{owner.email}</p>}
+      {owner && !managing && <p>{unified ? 'Confirm your email if requested, then enter your password to connect.' : 'Connect your existing cloud account to sync this browser.'}</p>}
       {!online && <p role="status">You can keep working locally. Reconnect to use the cloud.</p>}
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}
       {connected || pending ? <>
-        <div className="sync-identities">
+        {unified ? <strong>{owner?.email}</strong> : <div className="sync-identities">
           <div><Monitor aria-hidden="true"/><div><small>Local account</small><strong>{owner?.email}</strong></div></div>
           <div><Cloud aria-hidden="true"/><div><small>Cloud account</small><strong>{connected || (online && !error ? 'Checking session…' : 'Session not verified')}</strong></div></div>
-        </div>
+        </div>}
         {sync && (connected || pending) && <>
           <label className="auto-control">
             <span>Auto sync<small>{sync.enabled ? 'On changes, on reconnect and every 5 minutes while visible.' : 'Only sync when you choose Sync now.'}</small></span>
@@ -247,7 +272,7 @@ function Panel({ owner, onClose, sync }: { owner?: Account; sync?: ReturnType<ty
         <button className="sync-disconnect" disabled={busy} onClick={() => { sync?.stop(); if (owner) disconnect(owner.id); changeSession?.(); onClose() }}><Unplug size={15}/>Disconnect from this tab</button>
       </> : !(notice && mode === 'reset') && <>
         <form key={mode} noValidate onSubmit={submit}>
-          {mode !== 'reset' && <div>
+          {!unified && mode !== 'reset' && <div>
             <label>Cloud email
               <input
                 required
@@ -266,7 +291,7 @@ function Panel({ owner, onClose, sync }: { owner?: Account; sync?: ReturnType<ty
             {fieldErrors.email && <p className="cloud-field-error" role="alert">{fieldErrors.email}</p>}
           </div>}
           {mode !== 'forgot' && <div>
-            <label>Cloud password
+            <label>{unified && mode === 'login' ? 'Password' : 'Cloud password'}
               <div className={`cloud-password-wrap ${fieldErrors.password && isShaking ? 'field-shake' : ''}`}>
                 <input required type={showPassword ? 'text' : 'password'} name="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                   value={password}
@@ -277,7 +302,7 @@ function Panel({ owner, onClose, sync }: { owner?: Account; sync?: ReturnType<ty
                     }
                   }}
                   aria-invalid={!!fieldErrors.password}
-                  placeholder={mode === 'login' ? 'Enter cloud password' : 'Use at least 8 characters'}/>
+                  placeholder={mode === 'login' ? 'Enter your password' : 'Use at least 8 characters'}/>
                 <button
                   type="button"
                   className="cloud-password-toggle"
@@ -322,12 +347,12 @@ function Panel({ owner, onClose, sync }: { owner?: Account; sync?: ReturnType<ty
               </p>
             ) : null}
           </div>}
-          <button className="share-action" disabled={!online || busy}>{busy ? 'Please wait…' : labels[mode]}</button>
+          <button className="share-action" disabled={!online || busy}>{busy ? 'Please wait…' : unified && mode === 'login' ? 'Connect to sync' : labels[mode]}</button>
         </form>
         {owner && <div className="flex flex-wrap justify-between gap-3">
-          <button disabled={busy} onClick={() => change(mode === 'login' ? 'signup' : 'login')}>
+          {(!unified || mode !== 'login') && <button disabled={busy} onClick={() => change(mode === 'login' ? 'signup' : 'login')}>
             {mode === 'login' ? labels.signup : 'Back to cloud sign in'}
-          </button>
+          </button>}
           {mode === 'login' && <button disabled={busy} onClick={() => change('forgot')}>Forgot password?</button>}
         </div>}
       </>}

@@ -136,7 +136,7 @@ function getConfig(key: string) {
   });
 }
 
-export function createAccount(email: string, hash: string, additional = false) {
+export function createAccount(email: string, hash: string, additional = false, unified = false) {
   const normalized = email.trim().toLowerCase();
   const account = { email: normalized, id: additional ? crypto.randomUUID() : DEFAULT_ACCOUNT };
   return run(CONFIG_STORE_NAME, 'readwrite', store => {
@@ -155,6 +155,7 @@ export function createAccount(email: string, hash: string, additional = false) {
         store.add({ key: passwordKey(account.id), value: hash });
       };
     }
+    if (unified) store.add({ key: 'setup:' + account.id, value: 'new' });
     return () => account;
   });
 }
@@ -211,6 +212,8 @@ export function forAccount({ id, email }: Account) {
 
   return {
     password: () => getConfig(passwordKey(id)),
+    setup: () => getConfig('setup:' + id),
+    saveSetup: (value: 'verify' | 'connected') => save('setup:' + id, value),
     updatePassword: (hash: string) => save(passwordKey(id), hash),
     session: () => getConfig(digestKey(id)),
     saveSession: (digest: string) => save(digestKey(id), digest),

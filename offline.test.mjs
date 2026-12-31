@@ -155,12 +155,26 @@ try {
     assert.equal(await (await download).failure(), null);
   }
   console.log('Offline launch, setup, save, refresh, login and PDF/CSV downloads passed.');
-  await button('Cloud account').click();
+  await button('Sync settings').click();
+  assert.ok(await button('Connect to sync').isDisabled());
+  await button('Close cloud account').click();
+  // Simulate an account created before unified setup for legacy pairing tests.
+  await page.evaluate(() => new Promise((resolve,reject) => {
+    const req = indexedDB.open('TransactionDB');
+    req.onsuccess = () => {
+      const tx = req.result.transaction('config','readwrite');
+      tx.objectStore('config').delete('setup:local-default');
+      tx.oncomplete = () => { req.result.close(); resolve(); };
+      tx.onerror = reject;
+    };
+  }));
+  await page.reload();
+  await button('Sync settings').click();
   assert.ok(await button('Sign in to cloud').isDisabled());
   await button('Close cloud account').click();
   assert.equal(requests.length, 0);
   await context.setOffline(false);
-  await button('Cloud account').click();
+  await button('Sync settings').click();
   await button('Create cloud account').click();
   await page.getByLabel('Cloud email').fill(user.email);
   await page.locator('.cloud-panel input[name=password]').fill('Test cloud registration password!72');
@@ -184,13 +198,13 @@ try {
   await callback.getByText('Save cloud password').click();
   await callback.getByText(/Cloud password updated/).waitFor();
   await callback.close();
-  await button('Cloud account').click();
+  await button('Sync settings').click();
   await page.getByLabel('Cloud email').fill(user.email);
   await page.locator('.cloud-panel input[name=password]').fill('Test-only cloud password!72');
   await button('Sign in to cloud').click();
   await page.getByText(user.email, {exact:true}).waitFor();
   await page.reload();
-  await button('Cloud account').click();
+  await button('Sync settings').click();
   await page.getByText(user.email, {exact:true}).waitFor();
   const auto = page.getByRole('switch', {name:'Auto sync'});
   assert.equal(await auto.isChecked(), false);
@@ -235,7 +249,7 @@ try {
   await page.locator('.transaction-line').first().waitFor({state:'detached'});
   const beforeReconnect = transfers;
   await context.setOffline(false);
-  await button('Cloud account').click();
+  await button('Sync settings').click();
   await button('Sync now').waitFor();
   assert.equal(transfers, beforeReconnect);
   assert.equal(firstRow.deleted_at, null);
@@ -272,7 +286,7 @@ try {
   const autoPost = page.waitForResponse(res => res.url().includes('/rest/v1/transactions') && res.request().method() === 'POST');
   await context.setOffline(false);
   await autoPost;
-  await button('Cloud account').click();
+  await button('Sync settings').click();
   await page.getByText(/1 sent/).waitFor();
   assert.equal(await auto.isChecked(), true);
   await button('Close cloud account').click();
@@ -281,12 +295,12 @@ try {
   await button('Delete transaction').click();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await autoDelete;
-  await button('Cloud account').click();
+  await button('Sync settings').click();
   await page.getByText(/1 sent/).waitFor();
   assert.equal(writes, 4);
   await button('Close cloud account').click();
   await context.setOffline(true);
-  await button('Cloud account').click();
+  await button('Sync settings').click();
   await auto.uncheck();
   await button('Close cloud account').click();
   const beforeOnline = transfers;
@@ -295,7 +309,7 @@ try {
   await page.getByPlaceholder('0.00').fill('789');
   await button('Save transaction').click();
   await page.locator('.transaction-line').first().waitFor();
-  await button('Cloud account').click();
+  await button('Sync settings').click();
   await button('Sync now').waitFor();
   assert.equal(await auto.isChecked(), false);
   assert.equal(transfers, beforeOnline);
@@ -308,7 +322,7 @@ try {
   await page.locator('.transaction-line').first().waitFor({state:'detached'});
   lastRow.amount = 890;
   lastRow.version++;
-  await button('Cloud account').click();
+  await button('Sync settings').click();
   await sync(/1 skipped/);
   await button('Keep cloud').click();
   await page.getByText('Conflict resolved.').waitFor();
@@ -319,7 +333,7 @@ try {
   console.log('Default off, stale resolution, keep local, automatic reconnect and disable passed.');
   const afterSync = transfers;
   await button('Disconnect from this tab').click();
-  await button('Cloud account').click();
+  await button('Sync settings').click();
   await button('Sign in to cloud').waitFor();
   await page.getByLabel('Cloud email').fill(user.email);
   await page.locator('.cloud-panel input[name=password]').fill('Test-only cloud password!72');
@@ -332,6 +346,54 @@ try {
   assert.equal(transfers, afterSync, 'no automatic sync after reconnect');
   assert.ok(requests.every(req => new URL(req.url()).pathname.startsWith('/auth/v1/') &&
     !req.postData()?.includes('offline@example.org') && !req.postData()?.includes('Test phrase for offline only!72')));
+  await button('Add another account').click();
+  const profile = 'newuser@example.org';
+  let verified = false;
+  let registrations = 0;
+  await context.route('https://*.supabase.co/auth/v1/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/logout')) return route.fulfill({json:{}});
+    if (path.endsWith('/user')) return route.fulfill({json:{...user,email:profile,id:'new-user'}});
+    const body = route.request().postDataJSON();
+    assert.equal(body.email, profile);
+    assert.equal(body.password, 'Test!729');
+    if (path.endsWith('/signup')) {
+      registrations++;
+      if (registrations === 1) return route.fulfill({status:429,json:{error_code:'over_email_send_rate_limit',message:'rate limit'}});
+      return route.fulfill({json:{id:'new-user', email:profile}});
+    }
+    if (!verified) return route.fulfill({status:400,json:{error_code:'invalid_credentials',message:'Invalid login credentials'}});
+    return route.fulfill({json:{...session,user:{...user,id:'new-user',email:profile}}});
+  });
+  await page.locator('#email').fill(profile);
+  await page.locator('#password').fill('Test!729');
+  await page.locator('#confirm').fill('Test!729');
+  await button('Set password').click();
+  await page.getByText(/Email limit reached/).waitFor();
+  await button('Sync settings').click();
+  await page.locator('.cloud-panel input[name=password]').fill('Test!729');
+  await button('Connect to sync').click();
+  await page.getByText(/Check your email for a confirmation/).waitFor();
+  await button('Close cloud account').click();
+  await button('Log out').click();
+  verified = true;
+  await page.locator('#email').fill(profile);
+  await page.locator('#password').fill('Test!729');
+  await button('Sign in').click();
+  await button('Sync transactions').waitFor();
+  assert.equal(registrations,2);
+  assert.equal(transfers,afterSync);
+  await page.setViewportSize({width:360,height:740});
+  assert.ok(await page.locator('header').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await context.route('https://*.supabase.co/rest/v1/transactions**',async route=>{
+    transfers++;
+    assert.equal(new URL(route.request().url()).searchParams.get('user_id'),'eq.new-user');
+    await route.fulfill({json:[]});
+  });
+  await button('Sync transactions').click();
+  await page.getByText(/Up to date/).waitFor();
+  assert.equal(transfers,afterSync+1);
+  console.log('Unified signup, email limit, verification, manual-only sync and mobile layout passed.');
   console.log('Optional cloud login, session restore, disconnect and local logout passed with mock Auth.');
 } finally {
   await context?.close();

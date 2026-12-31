@@ -16,7 +16,7 @@ try {
     const page = await context.newPage()
     const button = name => page.getByRole('button',{name,exact:true})
     const rows = page.locator('.transaction-line')
-    const cloud = async () => { await button('Cloud account').click(); await button('Sync now').waitFor() }
+    const cloud = async () => { await button('Sync settings').click(); await button('Sync now').waitFor() }
     const close = () => button('Close cloud account').click()
     const sync = async () => {
       await button('Sync now').click()
@@ -41,18 +41,17 @@ try {
     await context.setOffline(true)
     assert.ok((await page.reload()).fromServiceWorker())
     const pass = randomUUID() + 'Aa9!'
-    await page.locator('#email').fill('device-' + name + '@example.org')
+    await page.locator('#email').fill(address)
     await page.locator('#password').fill(pass)
     await page.locator('#confirm').fill(pass)
     await button('Set password').click()
-    await button('Cloud account').waitFor()
+    await button('Sync settings').waitFor()
     if (name === 'a') await add('17.25')
     await page.reload()
-    await button('Cloud account').waitFor()
+    await button('Sync settings').waitFor()
     assert.equal(await rows.count(), name === 'a' ? 1 : 0)
     await context.setOffline(false)
-    await button('Cloud account').click()
-    await page.getByLabel('Cloud email').fill(address)
+    await button('Sync settings').click()
     await page.locator('.cloud-panel input[name=password]').focus()
     console.log('Waiting for disposable test sign-in',name)
     await button('Sync now').waitFor({timeout:900000})

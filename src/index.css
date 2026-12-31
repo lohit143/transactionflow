@@ -1110,3 +1110,46 @@ body:has(.new-dialog[open]) { overflow: hidden; }
   .share-picker b { font-size: 13px; }
   .sharing .share-tabs button { gap: 4px; font-size: 12px; }
 }
+
+.flow header .sync-tools {
+  display: flex;
+  background: #215dcc;
+  color: white;
+  border-radius: 8px;
+}
+.flow header .sync-tools button:not(.account-switch) {
+  width: auto;
+  height: 34px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  border-radius: 8px;
+}
+.flow header .sync-tools button + button:not(.account-switch) {
+  border-left: 1px solid #ffffff4d;
+  border-radius: 0 8px 8px 0;
+  padding: 0 6px;
+}
+.flow header .sync-tools button:hover { background: #12397755; }
+.flow header .sync-tools svg { color: inherit; width: 15px; }
+.setup-notice, .sync-status {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 14px;
+  color: var(--ink);
+}
+.setup-notice { display:flex; justify-content: space-between; gap: 12px; margin: 10px auto; width: min(1088px, 94vw); }
+.sync-status { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 92vw; z-index: 40; box-shadow: 0 6px 24px #102d5026; }
+@media(max-width: 520px) {
+  .flow header .sync-tools button:not(.account-switch) { padding: 0 7px; }
+  .flow header .sync-tools button + button:not(.account-switch) { padding: 0 4px; }
+  .flow header .sync-tools button:first-child svg { display:none; }
+  .flow header h1 { font-size:14px; }
+}
+@media(max-width: 390px) {
+  .flow header img { display:none; }
+  .flow header h1 { max-width:32vw; }
+}

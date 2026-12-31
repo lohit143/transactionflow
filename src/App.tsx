@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { v4 as uuidv4 } from 'uuid';
 import { CloudAccount, CloudReturn } from './CloudAccount';
-import { clearCloud, disconnect, redirect } from './cloud';
+import { clearCloud, connectProfile, credentials, disconnect, redirect } from './cloud';
 import BackupDialog from './BackupDialog';
 import Sharing from './Sharing';
 import { Share2, Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, Clock3, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Banknote, Smartphone, Check, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, LogOut, Eye, EyeOff, FileText, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
@@ -1070,7 +1070,7 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword: existing, isDarkMode
         }}>
           <div>
             <h1 id="auth-title">{hasPassword ? 'Welcome back' : 'Set up your account'}</h1>
-            <p>{hasPassword ? 'Sign in to view your transactions.' : 'Choose an email and password for this browser.'}</p>
+            <p>{hasPassword ? 'Sign in to view your transactions.' : 'One login for this browser and cloud sync. When online, we use these credentials to sign in or create your cloud account.'}</p>
           </div>
           <div>
             <label htmlFor="email">Email address</label>
@@ -1109,11 +1109,11 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword: existing, isDarkMode
               setDraftConfirm('');
               setLogin(!hasPassword);
             }}>
-              {hasPassword ? 'Create another local account' : 'Back to sign in'}
+              {hasPassword ? 'Add another account' : 'Back to sign in'}
             </button>
           )}
         </form>
-        <div className="auth-storage"><HardDrive size={16}/>Transactions are stored in this browser.</div>
+        <div className="auth-storage"><HardDrive size={16}/>Transactions stay on this device until you sync.</div>
         </section>
       </div>
     </main>
@@ -1148,6 +1148,8 @@ function Workspace({ onExit }: { onExit: () => void }) {
 
   // Authentication State
   const [account, setAccount] = useState<Account>();
+  const [cloudNotice, setCloudNotice] = useState('');
+  const [unified, setUnified] = useState(false);
   const db = useMemo(() => account && forAccount(account), [account]);
   const [hasPassword, setHasPassword] = useState<boolean | null>(null);
   const [authError, setAuthError] = useState(false);
@@ -1162,6 +1164,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
         const owner = email === null ? primary : await findAccount(email);
         if (owner && token && crypto.subtle &&
             await sessionDigest(token) === await forAccount(owner).session() && active) {
+          setUnified(Boolean(await forAccount(owner).setup()));
           setAccount(owner);
         }
         if (active) setHasPassword(Boolean(primary));
@@ -1276,10 +1279,13 @@ function Workspace({ onExit }: { onExit: () => void }) {
     setAllTransactions(prev => prev.filter(tx => tx.uuid !== deletedUuid));
   };
 
-  const startSession = async (owner: Account) => {
+  const startSession = async (owner: Account, password: string) => {
     const token = uuidv4();
     await forAccount(owner).saveSession(await sessionDigest(token));
     clearCloud();
+    const sharedLogin = Boolean(await forAccount(owner).setup());
+    setUnified(sharedLogin);
+    setCloudNotice(sharedLogin ? await connectProfile(owner, password) : '');
     sessionStorage.setItem(sessionEmail, owner.email);
     sessionStorage.setItem(sessionKey, token);
     setAccount(owner);
@@ -1287,9 +1293,9 @@ function Workspace({ onExit }: { onExit: () => void }) {
 
   const handleSetPassword = async (email: string, password: string) => {
     if (await findAccount(email)) throw new DOMException('Duplicate account', 'ConstraintError');
-    const owner = await createAccount(email, await hashPassword(password), Boolean(hasPassword));
+    const owner = await createAccount(email, await hashPassword(password), Boolean(hasPassword), true);
     setHasPassword(true);
-    await startSession(owner);
+    await startSession(owner, password);
   };
 
   const handleLogin = async (email: string, password: string) => {
@@ -1299,7 +1305,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
     const hash = await storage.password();
     if (typeof hash !== 'string' || !await verifyPassword(password, hash)) return false;
     if (!hash.includes('$')) await storage.updatePassword(await hashPassword(password));
-    await startSession(owner);
+    await startSession(owner, password);
     return true;
   };
 
@@ -1436,7 +1442,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
               </div>
             </div>
             <div className="flex items-center space-x-2">
-              <CloudAccount account={account} onSync={fetchData}/>
+              <CloudAccount account={account} unified={unified} onSync={fetchData} onConnected={() => setCloudNotice('')}/>
               <Tooltip text="Share transactions">
                 <button aria-label="Share transactions" aria-haspopup="dialog" onClick={() => setSharing(true)}><Share2 size={17}/></button>
               </Tooltip>
@@ -1461,6 +1467,9 @@ function Workspace({ onExit }: { onExit: () => void }) {
           </div>
         </div>
       </header>
+      {cloudNotice && !credentials(account.id) && <div className="setup-notice" role="status">{cloudNotice}
+        <button aria-label="Dismiss notice" onClick={() => setCloudNotice('')}><X size={16}/></button>
+      </div>}
 
       <main className="max-w-6xl mx-auto px-3 sm:px-8 py-3 sm:py-5 space-y-3 sm:space-y-4">
         <div className="page-title">
