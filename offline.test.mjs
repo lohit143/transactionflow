@@ -10,6 +10,21 @@ try {
   const url = server.resolvedUrls.local[0];
   // Intercept the cloud boundary. No real signups, resets or authentication requests.
   const requests = [];
+  // No network sockets to production in the browser tests.
+  const listeners = new Map();
+  await context.routeWebSocket(/supabase\.co\/realtime\//, socket => {
+    socket.onClose(() => listeners.delete(socket));
+    socket.onMessage(raw => {
+      const [join,ref,topic,event,payload] = JSON.parse(raw.toString());
+      if (event==='phx_join') {
+        assert.equal(payload.config.private,true);
+        assert.ok(topic.startsWith('realtime:tf-sync:'));
+        listeners.set(socket, topic);
+      }
+      if (event==='phx_leave') listeners.delete(socket);
+      socket.send(JSON.stringify([join,ref,topic,'phx_reply',{status:'ok',response:{}}]));
+    });
+  });
   const cloudRows = new Map();
   let writes = 0;
   let transfers = 0;
@@ -244,11 +259,20 @@ try {
   const incoming = page.locator('.sync-tools .incoming-dot');
   const checkIncoming = async () => {
     const count = transfers;
-    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-    await incoming.waitFor({state:'attached'});
+    const topic='realtime:tf-sync:'+user.id;
+    const socket=[...listeners].find(([,t])=>t===topic)?.[0];
+    assert.ok(socket,'private sync channel connected');
+    socket.send(JSON.stringify([null,null,topic,'broadcast',{type:'broadcast',event:'changed',payload:{}}]));
+    await incoming.waitFor({state:'attached',timeout:3000});
     assert.equal(transfers,count,'checking metadata must not transfer transactions');
     await page.locator('.incoming-note').waitFor();
   };
+  async function waitForSubscription() {
+    for (let i=0;i<60 && ![...listeners.values()].includes('realtime:tf-sync:'+user.id);i++) await page.waitForTimeout(50);
+    await page.waitForTimeout(450);
+  }
+  await waitForSubscription();
+  assert.equal(await incoming.count(),0,'no dot on sending device');
   cloudRows.set('other-device', { ...firstRow, uuid: 'other-device', amount: 321 });
   await checkIncoming();
   assert.equal(await page.locator('.transaction-line').count(),1);
@@ -257,6 +281,7 @@ try {
   assert.equal(await page.locator('.transaction-line').count(), 2);
   await sync(/0 received/);
   assert.equal(writes, 1);
+  await waitForSubscription();
   cloudRows.get('other-device').amount = 432;
   cloudRows.get('other-device').version++;
   await checkIncoming();
@@ -264,6 +289,7 @@ try {
   await sync(/1 received/);
   await incoming.waitFor({state:'detached'});
   await page.locator('.transaction-line').filter({hasText:'432.00'}).waitFor();
+  await waitForSubscription();
   cloudRows.get('other-device').deleted_at = new Date().toISOString();
   cloudRows.get('other-device').version++;
   await checkIncoming();

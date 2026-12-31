@@ -50,9 +50,39 @@ export function useIncomingChanges(owner: Account, uid: string | undefined, runn
     if (!uid || running) return
     let stamp: string | undefined
     let checking = false
+    let queued = false
+    let debounce = 0
+    let socket: Awaited<ReturnType<typeof supabaseClient>> | undefined
+    let token: string | undefined
     const controller = new AbortController()
+
+    function changed() {
+      window.clearTimeout(debounce)
+      debounce = window.setTimeout(() => {
+        stamp = undefined
+        void check()
+      }, 150)
+    }
+
+    async function subscribe() {
+      const saved = credentials(owner.id)
+      if (!saved || saved.uid !== uid || token === saved.access_token) return
+      const client = await supabaseClient(controller.signal, saved.access_token)
+      if (controller.signal.aborted) return
+      void socket?.removeAllChannels()
+      socket = client
+      token = saved.access_token
+      client.channel('tf-sync:' + uid, { config: { private: true } })
+        .on('broadcast', { event: 'changed' }, changed)
+        .subscribe(status => {
+          // Close the gap between the first read and a successful join/rejoin.
+          if (status === 'SUBSCRIBED' && !controller.signal.aborted) changed()
+        })
+    }
+
     async function check() {
-      if (!uid || checking || document.hidden || !navigator.onLine) return
+      if (!uid || controller.signal.aborted || document.hidden || !navigator.onLine) return
+      if (checking) { queued = true; return }
       checking = true
       try {
         const result = await probe(owner, uid, stamp, controller.signal)
@@ -60,9 +90,17 @@ export function useIncomingChanges(owner: Account, uid: string | undefined, runn
           stamp = result.stamp
           setMarked(result.pending ? uid : undefined)
         }
+        if (!controller.signal.aborted) await subscribe()
       } catch {
         // A failed check must not hide a previously detected change.
-      } finally { checking = false }
+      } finally {
+        checking = false
+        if (queued) {
+          queued = false
+          stamp = undefined
+          void check()
+        }
+      }
     }
     void check()
     const timer = window.setInterval(check, 30_000)
@@ -71,6 +109,8 @@ export function useIncomingChanges(owner: Account, uid: string | undefined, runn
     window.addEventListener('focus', check)
     return () => {
       controller.abort()
+      window.clearTimeout(debounce)
+      void socket?.removeAllChannels()
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', check)
       window.removeEventListener('online', check)

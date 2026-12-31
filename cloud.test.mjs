@@ -23,6 +23,18 @@ test('cloud grants and RLS isolate owners, protect revisions and preserve tombst
   await db.exec("alter table auth.users add column encrypted_password text, add column raw_user_meta_data jsonb, add column email_confirmed_at timestamptz default now(); update auth.users set encrypted_password='test-verifier' where id='" + a + "'");
   await db.exec(await readFile('supabase/migrations/20261229000100_my_password_status.sql','utf8'));
   const status = async () => (await db.query('select public.my_password_is_set() as value')).rows[0].value;
+  await db.exec(`
+    create schema realtime;
+    create table realtime.messages(extension text, topic text, payload jsonb, event text, private boolean);
+    alter table realtime.messages enable row level security;
+    grant usage on schema realtime to authenticated;
+    grant select on realtime.messages to authenticated;
+    create function realtime.topic() returns text language sql stable as
+      $$ select current_setting('test.topic', true) $$;
+    create function realtime.send(jsonb,text,text,boolean) returns void language sql as
+      $$ insert into realtime.messages values('broadcast',$3,$1,$2,$4) $$;
+  `);
+  await db.exec(await readFile('supabase/migrations/20261231000100_sync_notifications.sql','utf8'));
   const denied = sql => assert.rejects(db.query(sql), { code: '42501' });
   const insert = "insert into public.transactions(uuid,date,time,type,amount) values ('legacy',current_date,'12:30','credit',100)";
   await db.exec('set role anon');
@@ -49,6 +61,10 @@ test('cloud grants and RLS isolate owners, protect revisions and preserve tombst
   assert.equal((await db.query('update public.transactions set amount=1')).affectedRows, 0);
   await db.exec(insert);
   await db.exec('update public.transactions set deleted_at=now()');
+  await db.exec(`set test.topic='tf-sync:${a}'`);
+  assert.equal((await db.query('select * from realtime.messages')).rows.length,0);
+  await db.exec(`set test.topic='tf-sync:${b}'`);
+  assert.equal((await db.query(`select * from realtime.messages where topic=realtime.topic() and private and event='changed' and payload='{}'`)).rows.length,2);
   const result = await db.query('select user_id, version::int, deleted_at=updated_at as removed from public.transactions');
   assert.deepEqual(result.rows, [{ user_id: b, version: 2, removed: true }]);
   await db.exec(`set request.jwt.claim.sub = '${a}'`);

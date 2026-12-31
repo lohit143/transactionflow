@@ -1138,14 +1138,18 @@ body:has(.new-dialog[open]) { overflow: hidden; }
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #ffbf38;
+  background: #ef303e;
   flex: none;
 }
 .sync-tools .incoming-dot {
   position: absolute;
-  right: 1px;
-  top: -3px;
-  box-shadow: 0 0 0 2px var(--paper);
+  right: 3px;
+  top: -4px;
+  box-shadow: 0 0 0 2px white, 0 1px 6px #89111a55;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sync-tools .incoming-dot { animation: sync-arrival .4s ease-out; }
+  @keyframes sync-arrival { from { transform: scale(.4); } 60% { transform: scale(1.25); } }
 }
 .sync-panel .incoming-note { display: flex; align-items: center; gap: 9px; color: var(--ink); font-weight: 600; }
 .flow header .sync-tools svg { color: inherit; width: 15px; }
