@@ -1133,6 +1133,21 @@ body:has(.new-dialog[open]) { overflow: hidden; }
   padding: 0 6px;
 }
 .flow header .sync-tools button:hover { background: #12397755; }
+.incoming-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ffbf38;
+  flex: none;
+}
+.sync-tools .incoming-dot {
+  position: absolute;
+  right: 1px;
+  top: -3px;
+  box-shadow: 0 0 0 2px var(--paper);
+}
+.sync-panel .incoming-note { display: flex; align-items: center; gap: 9px; color: var(--ink); font-weight: 600; }
 .flow header .sync-tools svg { color: inherit; width: 15px; }
 .setup-notice, .sync-status {
   background: var(--paper);

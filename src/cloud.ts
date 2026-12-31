@@ -45,10 +45,11 @@ export async function connectProfile(owner: Account, password: string) {
 const url = 'https://tyskavvewmztmepetnnm.supabase.co'
 const key = 'sb_publishable_qWlPNpSvcg78B7r8-gh6uA_rv1AT_fi'
 
-export async function supabaseClient(signal?: AbortSignal) {
+export async function supabaseClient(signal?: AbortSignal, readToken?: string) {
   const { createClient } = await import('@supabase/supabase-js')
   // No shared SDK storage, URL auto-login, or background refresh for local users.
   return createClient(url, key, {
+    ...(readToken ? { accessToken: async () => readToken } : {}),
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: (input, init) => fetch(input, { ...init, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) }) },
   })

@@ -24,7 +24,7 @@ try {
     }
     const calls = []
     page.on('response', res => {
-      if (res.url().includes('/rest/v1/transactions')) {
+      if (res.url().includes('/rest/v1/transactions') && (res.request().method() !== 'GET' || new URL(res.url()).searchParams.get('select') === '*')) {
         calls.push(res.request().method())
         console.log(name, res.request().method(), res.status())
       }

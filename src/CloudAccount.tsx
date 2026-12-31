@@ -32,15 +32,18 @@ export function CloudAccount({ account, onSync, unified, onConnected, signIn }: 
   const saved = credentials(account.id)
   return <>
     <div className="sync-tools">
-      {saved && <button aria-label="Sync transactions" title="Sync now" disabled={sync.running}
+      {saved && <button className="relative" aria-label="Sync transactions" aria-describedby="incoming-status"
+        title={sync.incoming ? 'Cloud changes available. Sync now' : 'Sync now'} disabled={sync.running}
         onClick={() => navigator.onLine ? void sync.run() : setOpen(true)}>
         <RefreshCw className={sync.running ? 'motion-safe:animate-spin' : ''}/><span>Sync</span>
+        {sync.incoming && <i aria-hidden="true" className="incoming-dot"/>}
       </button>}
       <button className="relative" aria-label="Sync settings" title="Sync settings" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         {saved ? <ChevronDown/> : <><RefreshCw/><span>Sync</span></>}
         {sync.conflicts.length > 0 && <span className="conflict-dot">{sync.conflicts.length}</span>}
       </button>
     </div>
+      <span className="sr-only" role="status" id="incoming-status">{sync.incoming ? 'New cloud changes available. Sync to receive them.' : ''}</span>
     {!open && sync.message && <SyncStatus message={sync.message}/>}
     {open && createPortal(<div className="flow"><Panel signIn={signIn} unified={unified} owner={account} sync={sync} onClose={() => { setOpen(false); if (credentials(account.id)) onConnected() }}/></div>, document.body)}
   </>
@@ -230,6 +233,7 @@ function Panel({ owner, onClose, sync, unified, signIn }: { signIn?: () => void;
           <div><Cloud aria-hidden="true"/><div><small>Cloud account</small><strong>{connected || (online && !error ? 'Checking session…' : 'Session not verified')}</strong></div></div>
         </div>}
         {sync && (connected || pending) && <>
+          {sync.incoming && <p className="incoming-note"><i aria-hidden="true" className="incoming-dot"/>Changes from another device are ready to sync.</p>}
           <label className="auto-control">
             <span>Auto sync<small>{sync.enabled ? 'On changes, on reconnect and every 5 minutes while visible.' : 'Only sync when you choose Sync now.'}</small></span>
             <input type="checkbox" role="switch" aria-label="Auto sync" checked={sync.enabled} disabled={!sync.enabled && (!online || !connected)}

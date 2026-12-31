@@ -17,6 +17,15 @@ try {
   await context.route('https://*.supabase.co/rest/v1/transactions**', async route => {
     const req = route.request();
     const params = new URL(req.url()).searchParams;
+    if (req.method()==='GET' && params.get('select') !== '*') {
+      const scope = params.get('user_id');
+      const rows = [...cloudRows.values()].filter(row => 'eq.' + row.user_id === scope);
+      if (params.get('select')==='updated_at') {
+        return route.fulfill({json: rows.length ? [{updated_at: rows.map(row=>row.uuid+row.version).join(',')}] : []});
+      }
+      assert.equal(params.get('select'),'uuid,version,deleted_at');
+      return route.fulfill({json: params.get('offset')==='0' ? rows.map(({uuid,version,deleted_at})=>({uuid,version,deleted_at})) : []});
+    }
     transfers++;
     if (req.method() === 'GET') {
       assert.equal(params.get('user_id'), 'eq.' + user.id);
@@ -232,14 +241,35 @@ try {
   await sync(/Up to date/);
   assert.equal(writes, 1);
   const firstRow = [...cloudRows.values()][0];
+  const incoming = page.locator('.sync-tools .incoming-dot');
+  const checkIncoming = async () => {
+    const count = transfers;
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await incoming.waitFor({state:'attached'});
+    assert.equal(transfers,count,'checking metadata must not transfer transactions');
+    await page.locator('.incoming-note').waitFor();
+  };
   cloudRows.set('other-device', { ...firstRow, uuid: 'other-device', amount: 321 });
+  await checkIncoming();
+  assert.equal(await page.locator('.transaction-line').count(),1);
   await sync(/1 received/);
+  await incoming.waitFor({state:'detached'});
   assert.equal(await page.locator('.transaction-line').count(), 2);
   await sync(/0 received/);
   assert.equal(writes, 1);
+  cloudRows.get('other-device').amount = 432;
+  cloudRows.get('other-device').version++;
+  await checkIncoming();
+  assert.ok(!(await page.locator('.transaction-line').allTextContents()).join('').includes('432.00'));
+  await sync(/1 received/);
+  await incoming.waitFor({state:'detached'});
+  await page.locator('.transaction-line').filter({hasText:'432.00'}).waitFor();
   cloudRows.get('other-device').deleted_at = new Date().toISOString();
   cloudRows.get('other-device').version++;
+  await checkIncoming();
   await sync(/1 received/);
+  await incoming.waitFor({state:'detached'});
+  console.log('Cloud change dot for remote insertion, update and deletion passed.');
   await page.locator('.transaction-line').nth(1).waitFor({ state: 'detached' });
   assert.equal(await page.locator('.transaction-line').count(), 1);
   await button('Close cloud account').click();
@@ -272,7 +302,7 @@ try {
   await sync(/Up to date/);
   assert.equal(writes, 2);
   console.log('Manual sync retries, pagination, two-way deletions and conflicts passed.');
-  const nextRead = () => page.waitForRequest(req => req.url().includes('/rest/v1/transactions') && req.method() === 'GET');
+  const nextRead = () => page.waitForRequest(req => req.url().includes('/rest/v1/transactions') && req.method() === 'GET' && new URL(req.url()).searchParams.get('select') === '*');
   const initialAuto = nextRead();
   await auto.check();
   await initialAuto;
@@ -394,6 +424,7 @@ try {
   await page.setViewportSize({width:360,height:740});
   assert.ok(await page.locator('header').evaluate(el=>el.scrollWidth<=el.clientWidth));
   await context.route('https://*.supabase.co/rest/v1/transactions**',async route=>{
+    if (new URL(route.request().url()).searchParams.get('select')!=='*') return route.fulfill({json:[]});
     transfers++;
     assert.equal(new URL(route.request().url()).searchParams.get('user_id'),'eq.new-user');
     await route.fulfill({json:[]});

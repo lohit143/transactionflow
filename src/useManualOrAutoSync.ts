@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { credentials } from './cloud'
+import { useIncomingChanges } from './useIncomingChanges'
 import { syncNow, type Conflict, type Decision } from './sync'
 import type { Account } from './storage'
 
@@ -8,6 +9,7 @@ export function useManualOrAutoSync(account: Account, refresh: () => Promise<voi
   const preference = uid ? 'transactionFlow.auto.' + account.id + '.' + uid : ''
   const [enabled, setEnabled] = useState(() => !!preference && localStorage.getItem(preference) === 'on')
   const [running, setRunning] = useState(false)
+  const incoming = useIncomingChanges(account, uid, running)
   const [message, setMessage] = useState('')
   const [conflicts, setConflicts] = useState<Conflict[]>([])
   const current = useRef<AbortController | null>(null)
@@ -107,5 +109,5 @@ export function useManualOrAutoSync(account: Account, refresh: () => Promise<voi
     }
   }, [enabled, preference, run])
 
-  return { enabled, toggle, running, message, conflicts, run, changeSession, stop }
+  return { enabled, toggle, running, incoming, message, conflicts, run, changeSession, stop }
 }
