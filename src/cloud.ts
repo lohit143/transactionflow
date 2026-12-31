@@ -92,20 +92,58 @@ export async function requestEmailCheck(email: string) {
     email, options: { shouldCreateUser: true, data: { tf_password_pending: true }, emailRedirectTo: location.origin + '/' },
   })
   if (error) throw error
+  const channel = pendingKey + '.' + crypto.randomUUID()
+  localStorage.setItem(pendingKey + '.channel', channel)
   localStorage.setItem(pendingKey, email)
+  return channel
 }
 
-export async function checkVerifiedEmail(link: { access_token: string; refresh_token: string }) {
+type EmailLink = { access_token: string; refresh_token: string }
+
+async function verifyLink(link: EmailLink, expected: string | null) {
   const client = await supabaseClient()
   const { error } = await client.auth.setSession(link)
   if (error) throw error
   const { data: { user } } = await client.auth.getUser()
   const email = user?.email?.toLowerCase()
-  if (!email || email !== localStorage.getItem(pendingKey)) throw new Error('Wrong browser or email')
+  if (!email || email !== expected) throw new Error('Wrong browser or email')
   const result = await client.rpc('my_password_is_set')
   if (result.error || typeof result.data !== 'boolean') throw new Error('Password check unavailable')
-  localStorage.removeItem(pendingKey)
   return { email, auth: client.auth, hasPassword: result.data }
+}
+
+export async function checkVerifiedEmail(link: EmailLink) {
+  const key = pendingKey + '.channel'
+  const channel = localStorage.getItem(key)
+  const result = await verifyLink(link, localStorage.getItem(pendingKey))
+  if (channel !== localStorage.getItem(key)) throw new Error('Request replaced')
+  localStorage.removeItem(pendingKey)
+  localStorage.removeItem(key)
+  if (channel && typeof BroadcastChannel !== 'undefined') {
+    const sender = new BroadcastChannel(channel)
+    sender.postMessage({ access_token: link.access_token, refresh_token: link.refresh_token })
+    sender.close()
+  }
+  return result
+}
+
+// Only the requesting tab listens. Recheck the identity and password state
+// with Supabase before changing screens. Never persist the link in storage.
+export function listenForEmail(channel: string, email: string,
+  ready: (result: Awaited<ReturnType<typeof verifyLink>>) => void, failed: () => void) {
+  if (typeof BroadcastChannel === 'undefined') return
+  const receiver = new BroadcastChannel(channel)
+  let active = true
+  receiver.onmessage = async ({ data }) => {
+    receiver.close()
+    try {
+      const result = await verifyLink(data, email)
+      if (active) ready(result)
+    } catch {
+      if (active) failed()
+    }
+  }
+  return () => { active = false; receiver.close() }
 }
 
 function consumeRedirect() {

@@ -458,7 +458,14 @@ try {
   await page.getByText(/Email limit reached/).waitFor();
   await button('Continue').click();
   await page.getByText('Check your inbox').waitFor();
-  await page.goto(url + '?callback=1' + fragment + 'signup');
+  const verificationTab = await context.newPage();
+  await verificationTab.goto(url + '?callback=1' + fragment + 'signup');
+  await verificationTab.locator('#confirm').waitFor({timeout:6000});
+  await page.locator('#confirm').waitFor({timeout:6000});
+  assert.equal(await page.locator('#email').inputValue(),profile);
+  await verificationTab.close();
+  await page.bringToFront();
+  console.log('Email confirmation opened password setup in both tabs.');
   await page.locator('#password').fill('Test!729');
   await page.locator('#confirm').fill('Test!729');
   await button('Set password').click();

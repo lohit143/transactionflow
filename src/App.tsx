@@ -6,7 +6,7 @@ import { useForm, type SubmitHandler } from 'react-hook-form';
 import { v4 as uuidv4 } from 'uuid';
 import { CloudAccount, CloudReturn } from './CloudAccount';
 import type { Session } from '@supabase/supabase-js';
-import { requestEmailCheck, checkVerifiedEmail, cloudClient, cloudError, remember, clearCloud, connectProfile, credentials, disconnect, redirect } from './cloud';
+import { requestEmailCheck, checkVerifiedEmail, listenForEmail, cloudClient, cloudError, remember, clearCloud, connectProfile, credentials, disconnect, redirect } from './cloud';
 import BackupDialog from './BackupDialog';
 import Sharing from './Sharing';
 import { Share2, Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, Clock3, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Banknote, Smartphone, Check, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, LogOut, Eye, EyeOff, FileText, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
@@ -1004,6 +1004,16 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
   const [draftEmail, setDraftEmail] = useState('');
   const [draftPassword, setDraftPassword] = useState('');
   const [draftConfirm, setDraftConfirm] = useState('');
+  const [emailChannel, setEmailChannel] = useState('');
+
+  useEffect(() => {
+    if (step !== 'sent' || !emailChannel) return;
+    return listenForEmail(emailChannel, draftEmail, result => {
+      setError('');
+      setVerified(result);
+      setStep(result.hasPassword ? 'login' : 'create');
+    }, () => setError('Continue in the tab opened by your email link.'));
+  }, [step, emailChannel, draftEmail]);
 
   useEffect(() => {
     if (!emailLink || step !== 'checking') return;
@@ -1080,7 +1090,7 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
         if (invalid) return setIssues({email: invalid});
         if (!navigator.onLine) return setStep('create');
         try {
-          await requestEmailCheck(email);
+          setEmailChannel(await requestEmailCheck(email));
           setStep('sent');
         } catch (reason) { setError(cloudError(reason)); }
         return;
