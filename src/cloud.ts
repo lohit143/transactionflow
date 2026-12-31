@@ -6,7 +6,7 @@ export function cloudError(reason: unknown) {
   if (error?.code === 'over_email_send_rate_limit') return 'Email limit reached. Try again later. Your entries are safe on this device.'
   if (error?.status === 429) return 'Too many requests. Wait before trying again.'
   if (error?.code === 'email_not_confirmed') return 'Confirm your email, then sign in again to enable sync.'
-  if (error?.code === 'invalid_credentials') return 'Incorrect cloud email or password. If you already have an account, try resetting your cloud password.'
+  if (error?.code === 'invalid_credentials') return 'Incorrect email or password. Please try again.'
   return 'Cloud unavailable. Your entries stay on this device. Try Sync later.'
 }
 
@@ -30,6 +30,9 @@ export async function connectProfile(owner: Account, password: string) {
       return 'Check your email for a confirmation link, then sign in again. Already registered? Use your existing password in Sync.'
     }
     if (session.user.email?.toLowerCase() !== email.toLowerCase()) return 'Cloud email mismatch. Sync is paused.'
+    const identity = await db.identity()
+    if (identity && identity !== session.user.id) return 'Account identity changed. Sync is paused.'
+    await db.saveIdentity(session.user.id)
     await db.saveSetup('connected')
     remember(owner.id, session)
     return ''
@@ -80,7 +83,30 @@ export function clearCloud() {
   sessionStorage.removeItem(storageKey)
 }
 
-// Consume email redirects separately. A link must never bind its user to an open local account.
+// A link can start a password step, never unlock the ledger directly.
+const pendingKey = 'transactionFlow.emailCheck'
+export async function requestEmailCheck(email: string) {
+  const auth = await cloudClient()
+  const { error } = await auth.signInWithOtp({
+    email, options: { shouldCreateUser: true, data: { tf_password_pending: true }, emailRedirectTo: location.origin + '/' },
+  })
+  if (error) throw error
+  localStorage.setItem(pendingKey, email)
+}
+
+export async function checkVerifiedEmail(link: { access_token: string; refresh_token: string }) {
+  const client = await supabaseClient()
+  const { error } = await client.auth.setSession(link)
+  if (error) throw error
+  const { data: { user } } = await client.auth.getUser()
+  const email = user?.email?.toLowerCase()
+  if (!email || email !== localStorage.getItem(pendingKey)) throw new Error('Wrong browser or email')
+  const result = await client.rpc('my_password_is_set')
+  if (result.error || typeof result.data !== 'boolean') throw new Error('Password check unavailable')
+  localStorage.removeItem(pendingKey)
+  return { email, auth: client.auth, hasPassword: result.data }
+}
+
 function consumeRedirect() {
   const params = new URLSearchParams(location.hash.slice(1))
   if (!params.has('access_token') && !params.has('error_description')) return
@@ -89,6 +115,9 @@ function consumeRedirect() {
   const refresh_token = params.get('refresh_token')
   if (params.get('type') === 'recovery' && access_token && refresh_token) {
     return { access_token, refresh_token }
+  }
+  if (['signup','magiclink'].includes(params.get('type') || '') && access_token && refresh_token && localStorage.getItem(pendingKey)) {
+    return { kind: 'email' as const, access_token, refresh_token }
   }
   return params.get('type') === 'signup' && access_token ? 'verified' : 'expired'
 }

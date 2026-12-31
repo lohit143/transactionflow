@@ -69,6 +69,7 @@ try {
   assert.ok((await page.goto(url)).fromServiceWorker());
   const login = async () => {
     await page.locator('#email').fill('offline@example.org');
+    await button('Continue').click();
     await page.locator('#password').fill('Test!729');
   };
   await login();
@@ -78,7 +79,7 @@ try {
   await page.getByText('Use 8 to 128 characters.').waitFor();
   await page.locator('#password').fill('Test!729long');
   await page.locator('#password-help .pw-strength-label').getByText('Strong').waitFor();
-  await login();
+  await page.locator('#password').fill('Test!729');
   await page.locator('#password-help .pw-strength-label').getByText('Good').waitFor();
   await page.locator('#confirm').fill('Test!729');
   await button('Set password').click();
@@ -156,7 +157,7 @@ try {
   }
   console.log('Offline launch, setup, save, refresh, login and PDF/CSV downloads passed.');
   await button('Sync settings').click();
-  assert.ok(await button('Connect to sync').isDisabled());
+  assert.ok(await button('Return to sign in').isDisabled());
   await button('Close cloud account').click();
   // Simulate an account created before unified setup for legacy pairing tests.
   await page.evaluate(() => new Promise((resolve,reject) => {
@@ -195,8 +196,8 @@ try {
   await callback.reload();
   await callback.locator('.cloud-panel input[name=password]').fill('New cloud password for testing!72');
   await callback.locator('.cloud-panel input[name=confirm]').fill('New cloud password for testing!72');
-  await callback.getByText('Save cloud password').click();
-  await callback.getByText(/Cloud password updated/).waitFor();
+  await callback.getByText('Save password').click();
+  await callback.getByText(/Password updated/).waitFor();
   await callback.close();
   await button('Sync settings').click();
   await page.getByLabel('Cloud email').fill(user.email);
@@ -346,42 +347,49 @@ try {
   assert.equal(transfers, afterSync, 'no automatic sync after reconnect');
   assert.ok(requests.every(req => new URL(req.url()).pathname.startsWith('/auth/v1/') &&
     !req.postData()?.includes('offline@example.org') && !req.postData()?.includes('Test phrase for offline only!72')));
-  await button('Add another account').click();
-  const profile = 'newuser@example.org';
-  let verified = false;
-  let registrations = 0;
+  let profile = 'newuser@example.org';
+  let registered = false;
+  let emails = 0;
+  let updates = 0;
+  const identity = () => ({...user,email:profile,id:registered?'returning':'new-user'});
+  await context.route('https://*.supabase.co/rest/v1/rpc/my_password_is_set',route=>route.fulfill({json:registered}));
   await context.route('https://*.supabase.co/auth/v1/**', async route => {
-    const path = new URL(route.request().url()).pathname;
+    const req=route.request();
+    const path = new URL(req.url()).pathname;
     if (path.endsWith('/logout')) return route.fulfill({json:{}});
-    if (path.endsWith('/user')) return route.fulfill({json:{...user,email:profile,id:'new-user'}});
-    const body = route.request().postDataJSON();
-    assert.equal(body.email, profile);
-    assert.equal(body.password, 'Test!729');
-    if (path.endsWith('/signup')) {
-      registrations++;
-      if (registrations === 1) return route.fulfill({status:429,json:{error_code:'over_email_send_rate_limit',message:'rate limit'}});
-      return route.fulfill({json:{id:'new-user', email:profile}});
+    if (path.endsWith('/user')) {
+      if(req.method()==='PUT') {
+        assert.equal(registered,false);
+        assert.equal(req.postDataJSON().password,'Test!729');
+        assert.equal(req.postDataJSON().data.tf_password_pending,false);
+        updates++;
+      }
+      return route.fulfill({json:identity()});
     }
-    if (!verified) return route.fulfill({status:400,json:{error_code:'invalid_credentials',message:'Invalid login credentials'}});
-    return route.fulfill({json:{...session,user:{...user,id:'new-user',email:profile}}});
+    const body = req.postDataJSON();
+    assert.equal(body.email, profile);
+    if (path.endsWith('/otp')) {
+      assert.equal(body.data.tf_password_pending,true);
+      emails++;
+      if (emails === 1) return route.fulfill({status:429,json:{error_code:'over_email_send_rate_limit',message:'rate limit'}});
+      return route.fulfill({json:{}});
+    }
+    assert.ok(path.endsWith('/token'));
+    if(body.password!=='Test!729') return route.fulfill({status:400,json:{error_code:'invalid_credentials',message:'wrong'}});
+    return route.fulfill({json:{...session,user:identity()}});
   });
   await page.locator('#email').fill(profile);
+  assert.equal(await page.locator('#password').count(),0);
+  await button('Continue').click();
+  await page.getByText(/Email limit reached/).waitFor();
+  await button('Continue').click();
+  await page.getByText('Check your inbox').waitFor();
+  await page.goto(url + '?callback=1' + fragment + 'signup');
   await page.locator('#password').fill('Test!729');
   await page.locator('#confirm').fill('Test!729');
   await button('Set password').click();
-  await page.getByText(/Email limit reached/).waitFor();
-  await button('Sync settings').click();
-  await page.locator('.cloud-panel input[name=password]').fill('Test!729');
-  await button('Connect to sync').click();
-  await page.getByText(/Check your email for a confirmation/).waitFor();
-  await button('Close cloud account').click();
-  await button('Log out').click();
-  verified = true;
-  await page.locator('#email').fill(profile);
-  await page.locator('#password').fill('Test!729');
-  await button('Sign in').click();
   await button('Sync transactions').waitFor();
-  assert.equal(registrations,2);
+  assert.equal(updates,1);
   assert.equal(transfers,afterSync);
   await page.setViewportSize({width:360,height:740});
   assert.ok(await page.locator('header').evaluate(el=>el.scrollWidth<=el.clientWidth));
@@ -393,6 +401,23 @@ try {
   await button('Sync transactions').click();
   await page.getByText(/Up to date/).waitFor();
   assert.equal(transfers,afterSync+1);
+  await button('Log out').click();
+  registered=true;
+  profile='another@example.org';
+  await page.locator('#email').fill(profile);
+  await button('Continue').click();
+  await page.getByText('Check your inbox').waitFor();
+  await page.goto(url + '?callback=2' + fragment + 'magiclink');
+  await page.locator('#password').fill('wrong');
+  assert.equal(await page.locator('#confirm').count(),0);
+  await button('Sign in').click();
+  await page.getByText(/Incorrect email or password/).waitFor();
+  await page.locator('#password').fill('Test!729');
+  await button('Sign in').click();
+  await button('Sync transactions').waitFor();
+  assert.equal(updates,1);
+  assert.equal(transfers,afterSync+1);
+  console.log('Existing global login, wrong password rejection and no overwrite passed.');
   console.log('Unified signup, email limit, verification, manual-only sync and mobile layout passed.');
   console.log('Optional cloud login, session restore, disconnect and local logout passed with mock Auth.');
 } finally {

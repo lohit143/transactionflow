@@ -1,10 +1,10 @@
 # Transaction Flow
 
-## Local sign-in
+## Email-first sign-in
 
 Use HTTPS or localhost. New accounts require an email address and a password of 8–128 characters. Spaces and Unicode are supported. Use a unique passphrase. Existing accounts can still sign in with their original password. The first successful sign-in replaces the legacy Base64 record with a salted PBKDF2-HMAC-SHA-256 verifier (600,000 iterations).
 
-Sign-in is a local browser lock. It does not verify email ownership or encrypt transaction records. Anyone with access to the browser profile may be able to read or modify local data. After this update, sign in again to refresh your session.
+Offline sign-in uses a local browser lock. It cannot verify email ownership or encrypt transaction records. Anyone with access to the browser profile may be able to read or modify local data. After this update, sign in again to refresh your session.
 
 **Transaction Flow** is a lightweight, offline-first personal and small-business finance tracker built for managing daily income (**Credit**) and expenses (**Debit**) in Indian Rupees (`₹`). It provides an instant overview of total money received, total money paid, and current net balance, along with smart filtering, searchable entries, and CSV/PDF reporting—all stored locally in your browser.
 
@@ -111,14 +111,18 @@ For local testing, run `npm run build` followed by `npm run preview`. Developmen
 
 1. Open **Import / Export → Backup & restore** for each local account. Choose a separate passphrase of 15–128 characters. Keep it in a password manager. Download the .tfb file and keep it outside browser storage.
 2. Verify the file with **Restore → Preview backup** before removing any local data. Preview never writes to storage. Backup includes every active transaction in that account regardless of filters, plus the account email and export date. It excludes deleted entries, login credentials, sessions, settings, sync metadata and local shares.
-3. On a new browser, first create a local account with the same email. Its login password may be different. Turn off Auto sync for that pair. Select the file, enter the backup passphrase and review the counts.
+3. On a new browser, sign in with the same email. Turn off Auto sync for that pair. Select the file, enter the backup passphrase and review the counts.
 4. Choose **Restore missing entries**. Existing UUIDs, including edited entries and pending deletions, are kept. An interrupted write rolls back. Restoring does not contact Supabase. Later manual sync or re-enabling Auto sync includes restored entries and may require conflict review.
 
 The 32 MiB limit applies to the encrypted file. The TFB1 format uses Web Crypto AES-256-GCM with a fresh 12-byte IV and a PBKDF2-SHA256 key derived with 600,000 iterations and a random 16-byte salt. A lost passphrase cannot be recovered. Only .tfb files are encrypted by this feature. IndexedDB records, CSV and PDF exports are not encrypted. Email matching helps avoid accidental account mix-ups. Anyone with the backup and passphrase can read it.
 
 ## Optional cloud storage
 
-New profiles use the same email and password locally and with Supabase Auth. Setup attempts sign-in first, then registration if necessary. On a second device, set up the same credentials to connect to the existing account. Confirm your email if requested and sign in again. Offline setup saves a local verifier. When online, use Sync and re-enter your password or sign in again to finish connecting. The app does not queue plaintext passwords. Old local profiles keep their separate sign-in flow in Sync settings. The reset link changes only the cloud password. Verification and recovery links return to the site root. Allow the exact production and development origins in Supabase Auth and configure SMTP before opening signup to external users.
+Enter an email and choose Continue. A saved profile goes straight to password entry. For a new browser, open the Supabase email link in the same browser profile and origin. The app checks password status only for the verified user. Existing accounts enter their password. New accounts choose one. Verification alone never opens the local ledger. The email provider must deliver both signup and magic links.
+
+When offline, a new profile can only set a device password. Reconnect and sign in again to finish registration. Connected profiles refresh the offline verifier after an online password change when the saved Supabase user ID matches. Older profiles with separate credentials retain their original pairing to avoid uploading local credentials or merging unrelated accounts.
+
+Before deploying, apply only the new migration `supabase/migrations/20261229000100_my_password_status.sql` to the existing project. Allow both production and development root URLs in Supabase Auth. Enable email signups and email confirmation. Configure SMTP before opening signup to external users. Supabase may generate a temporary password for magic-link signup, so a pending marker distinguishes a user-selected password. This marker is only a UI hint.
 
 The tab stores the cloud session in sessionStorage for the current local account. Reopening the panel verifies or refreshes it when online. Disconnect or local logout clears it immediately. Remote session revocation is best effort and unavailable offline. The client uses a public publishable key. Never put an administrative key in the web app.
 
@@ -130,6 +134,6 @@ Enable **Auto sync** in Sync settings to start syncing the entire ledger, includ
 
 The transactionflow production project received the schema in supabase/migrations/20261227000100_transactions.sql through SQL Editor. Do not run it again there. Before enabling CLI or GitHub migration deployment, compare the deployed schema and reconcile version 20261227000100 with the remote migration history.
 
-For a fresh Supabase project apply the migration once. Each authenticated user owns a separate set of transaction identifiers. Omit user_id on insert. For edits, filter by uuid and the last known version, then check that one row changed. Set deleted_at to mark a deletion. Pull deletion markers as well as live rows. Filter deleted_at IS NULL for reports. The server maintains revision numbers and timestamps.
+For a fresh Supabase project apply both migrations in order. Each authenticated user owns a separate set of transaction identifiers. Omit user_id on insert. For edits, filter by uuid and the last known version, then check that one row changed. Set deleted_at to mark a deletion. Pull deletion markers as well as live rows. Filter deleted_at IS NULL for reports. The server maintains revision numbers and timestamps.
 
 Run npm test to exercise local storage and the SQL migration in isolated PostgreSQL with simulated Supabase roles. Run npm run test:offline for the Chrome offline workflow.

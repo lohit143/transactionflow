@@ -1,7 +1,6 @@
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
 
 // Opt-in, disposable account only. Both sign-ins are interactive; no credentials saved.
 const address = process.env.TF_TEST_EMAIL
@@ -40,21 +39,24 @@ try {
     await page.waitForFunction(() => !!navigator.serviceWorker.controller)
     await context.setOffline(true)
     assert.ok((await page.reload()).fromServiceWorker())
-    const pass = randomUUID() + 'Aa9!'
     await page.locator('#email').fill(address)
-    await page.locator('#password').fill(pass)
-    await page.locator('#confirm').fill(pass)
-    await button('Set password').click()
+    await button('Continue').click()
+    await page.locator('#password').focus()
+    console.log('Set the existing disposable test password offline on device',name)
+    await button('Sync settings').waitFor({timeout:900000})
     await button('Sync settings').waitFor()
     if (name === 'a') await add('17.25')
     await page.reload()
     await button('Sync settings').waitFor()
     assert.equal(await rows.count(), name === 'a' ? 1 : 0)
     await context.setOffline(false)
-    await button('Sync settings').click()
-    await page.locator('.cloud-panel input[name=password]').focus()
+    await button('Log out').click()
+    await page.locator('#email').fill(address)
+    await button('Continue').click()
+    await page.locator('#password').focus()
     console.log('Waiting for disposable test sign-in',name)
-    await button('Sync now').waitFor({timeout:900000})
+    await button('Sync transactions').waitFor({timeout:900000})
+    await cloud()
     assert.equal(await page.getByRole('switch').isChecked(),false)
     assert.equal(calls.length,0)
     devices.push({context,page,rows,button,cloud,close,sync,add,calls})

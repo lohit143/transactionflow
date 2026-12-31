@@ -2,16 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useManualOrAutoSync } from './useManualOrAutoSync'
 import { Cloud, Eye, EyeOff, X, Monitor, RefreshCw, ChevronDown, Unplug } from 'lucide-react'
-import { cloudClient, credentials, disconnect, remember, redirect, clearCloud, connectProfile, cloudError } from './cloud'
-import { forAccount } from './storage'
-import { verifyPassword, emailError, passwordError } from './auth'
+import { cloudClient, credentials, disconnect, remember, redirect, clearCloud, cloudError } from './cloud'
+import { emailError, passwordError } from './auth'
 import PasswordStrength from './PasswordStrength'
 import type { Account, Transaction } from './storage'
 
 type Mode = 'login' | 'signup' | 'forgot' | 'reset'
 const labels = {
   login: 'Sign in to cloud', signup: 'Create cloud account',
-  forgot: 'Send reset link', reset: 'Save cloud password',
+  forgot: 'Send reset link', reset: 'Save password',
 }
 
 export function CloudReturn() {
@@ -27,7 +26,7 @@ export function CloudReturn() {
   </main>
 }
 
-export function CloudAccount({ account, onSync, unified, onConnected }: { onConnected: () => void; unified: boolean; account: Account; onSync: () => Promise<void> }) {
+export function CloudAccount({ account, onSync, unified, onConnected, signIn }: { signIn: () => void; onConnected: () => void; unified: boolean; account: Account; onSync: () => Promise<void> }) {
   const [open, setOpen] = useState(false)
   const sync = useManualOrAutoSync(account, onSync)
   const saved = credentials(account.id)
@@ -43,7 +42,7 @@ export function CloudAccount({ account, onSync, unified, onConnected }: { onConn
       </button>
     </div>
     {!open && sync.message && <SyncStatus message={sync.message}/>}
-    {open && createPortal(<div className="flow"><Panel unified={unified} owner={account} sync={sync} onClose={() => { setOpen(false); if (credentials(account.id)) onConnected() }}/></div>, document.body)}
+    {open && createPortal(<div className="flow"><Panel signIn={signIn} unified={unified} owner={account} sync={sync} onClose={() => { setOpen(false); if (credentials(account.id)) onConnected() }}/></div>, document.body)}
   </>
 }
 
@@ -56,7 +55,7 @@ function SyncStatus({ message }: { message: string }) {
   return visible ? <div role="status" className="sync-status">{message}</div> : null
 }
 
-function Panel({ owner, onClose, sync, unified }: { unified?: boolean; owner?: Account; sync?: ReturnType<typeof useManualOrAutoSync>; onClose: () => void }) {
+function Panel({ owner, onClose, sync, unified, signIn }: { signIn?: () => void; unified?: boolean; owner?: Account; sync?: ReturnType<typeof useManualOrAutoSync>; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const changeSession = sync?.changeSession
   const [mode, setMode] = useState<Mode>(owner ? 'login' : 'reset')
@@ -177,11 +176,11 @@ function Panel({ owner, onClose, sync, unified }: { unified?: boolean; owner?: A
       if (mode === 'reset' && typeof redirect === 'object') {
         const result = await auth.setSession(redirect)
         if (result.error) return setError('This reset link expired. Request a new one.')
-        const { error } = await auth.updateUser({ password: passwordValue })
+        const { error } = await auth.updateUser({ password: passwordValue, data: { tf_password_pending: false } })
         if (error) return setError('Could not update the cloud password. Try a different password or request a new link.')
         await auth.signOut({ scope: 'local' })
         clearCloud()
-        setNotice('Cloud password updated. Close to return to the app.')
+        setNotice('Password updated. Close to return to the app.')
         return
       }
       const destination = location.origin + '/'
@@ -192,16 +191,6 @@ function Panel({ owner, onClose, sync, unified }: { unified?: boolean; owner?: A
         setNotice('If your account is eligible, check your inbox for a reset link.')
         return
       }
-      if (owner && unified && mode === 'login') {
-        const hash = await forAccount(owner).password()
-        if (typeof hash === 'string' && await verifyPassword(passwordValue, hash)) {
-          const message = await connectProfile(owner, passwordValue)
-          if (message || !credentials(owner.id)) return setNotice(message || 'Reconnect to finish setup.')
-          changeSession?.()
-          setConnected(owner.email)
-          return
-        }
-      }
       const { data, error } = mode === 'signup'
         ? await auth.signUp({ email: address, password: passwordValue, options: { emailRedirectTo: destination } })
         : await auth.signInWithPassword({ email: address, password: passwordValue })
@@ -210,7 +199,6 @@ function Panel({ owner, onClose, sync, unified }: { unified?: boolean; owner?: A
         change('login')
         setNotice('Check your inbox to confirm your email, then sign in.')
       } else if (owner) {
-        if (unified) await forAccount(owner).saveSetup('connected')
         remember(owner.id, data.session)
         changeSession?.()
         setConnected(data.session.user.email || address)
@@ -224,7 +212,7 @@ function Panel({ owner, onClose, sync, unified }: { unified?: boolean; owner?: A
   return <dialog ref={ref} className={'new-dialog cloud-panel' + (managing ? ' sync-panel' : '')} aria-labelledby="cloud-title"
     onCancel={e => { e.preventDefault(); if (!busy) onClose() }}>
     <div className="dialog-heading">
-      <h2 id="cloud-title">{owner ? 'Sync settings' : 'Reset cloud password'}</h2>
+      <h2 id="cloud-title">{owner ? 'Sync settings' : 'Reset password'}</h2>
       {managing && <span className="connection-state" data-ready={online && !!connected}>
         {!online ? 'Offline' : connected ? 'Connected' : error ? 'Unverified' : 'Checking…'}
       </span>}
@@ -232,7 +220,7 @@ function Panel({ owner, onClose, sync, unified }: { unified?: boolean; owner?: A
     </div>
     <div className="cloud-body">
       {owner && !managing && <p>{owner.email}</p>}
-      {owner && !managing && <p>{unified ? 'Confirm your email if requested, then enter your password to connect.' : 'Connect your existing cloud account to sync this browser.'}</p>}
+      {owner && !managing && <p>{unified ? 'Sign in again while online to reconnect sync. Your saved transactions will stay on this device.' : 'Connect your existing cloud account to sync this browser.'}</p>}
       {!online && <p role="status">You can keep working locally. Reconnect to use the cloud.</p>}
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}
@@ -270,7 +258,7 @@ function Panel({ owner, onClose, sync, unified }: { unified?: boolean; owner?: A
           </section>)}
         </>}
         <button className="sync-disconnect" disabled={busy} onClick={() => { sync?.stop(); if (owner) disconnect(owner.id); changeSession?.(); onClose() }}><Unplug size={15}/>Disconnect from this tab</button>
-      </> : !(notice && mode === 'reset') && <>
+      </> : unified ? <button disabled={!online || busy} className="share-action" onClick={signIn}>Return to sign in</button> : !(notice && mode === 'reset') && <>
         <form key={mode} noValidate onSubmit={submit}>
           {!unified && mode !== 'reset' && <div>
             <label>Cloud email

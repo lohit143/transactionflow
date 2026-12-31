@@ -212,6 +212,8 @@ export function forAccount({ id, email }: Account) {
 
   return {
     password: () => getConfig(passwordKey(id)),
+    identity: async () => await getConfig('identity:' + id) ?? await getConfig('sync.local:' + id),
+    saveIdentity: (uid: string) => save('identity:' + id, uid),
     setup: () => getConfig('setup:' + id),
     saveSetup: (value: 'verify' | 'connected') => save('setup:' + id, value),
     updatePassword: (hash: string) => save(passwordKey(id), hash),

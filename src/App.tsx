@@ -5,7 +5,8 @@ import { flushSync } from 'react-dom';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { v4 as uuidv4 } from 'uuid';
 import { CloudAccount, CloudReturn } from './CloudAccount';
-import { clearCloud, connectProfile, credentials, disconnect, redirect } from './cloud';
+import type { Session } from '@supabase/supabase-js';
+import { requestEmailCheck, checkVerifiedEmail, cloudClient, cloudError, remember, clearCloud, connectProfile, credentials, disconnect, redirect } from './cloud';
 import BackupDialog from './BackupDialog';
 import Sharing from './Sharing';
 import { Share2, Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, Clock3, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Banknote, Smartphone, Check, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, LogOut, Eye, EyeOff, FileText, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
@@ -70,8 +71,7 @@ export interface TransactionListProps {
 // types.ts or directly above the component
 export interface LoginScreenProps {
   onLogin: (email: string, password: string) => Promise<boolean>;
-  onSetPassword: (email: string, newPassword: string) => Promise<void>;
-  hasPassword: boolean;
+  onSetPassword: (email: string, newPassword: string, session?: Session) => Promise<void>;
   isDarkMode: boolean;
   toggleDarkMode: React.MouseEventHandler<HTMLButtonElement>;
 }
@@ -990,12 +990,41 @@ function BloomScene() {
   );
 }
 
-function LoginScreen({ onLogin, onSetPassword, hasPassword: existing, isDarkMode, toggleDarkMode }: LoginScreenProps) {
+type EmailCheck = Awaited<ReturnType<typeof checkVerifiedEmail>>;
+let verification: Promise<EmailCheck> | undefined;
+let linkConsumed = false;
+const emailLink = typeof redirect === 'object' && redirect.kind === 'email' ? redirect : null;
+
+function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: LoginScreenProps) {
   const [error, setError] = useState('');
-  const [hasPassword, setLogin] = useState(existing);
+  const [step, setStep] = useState<'email' | 'checking' | 'sent' | 'login' | 'create'>(emailLink && !linkConsumed ? 'checking' : 'email');
+  const [verified, setVerified] = useState<EmailCheck>();
+  const hasPassword = step === 'login';
+  const enteringPassword = hasPassword || step === 'create';
   const [draftEmail, setDraftEmail] = useState('');
   const [draftPassword, setDraftPassword] = useState('');
   const [draftConfirm, setDraftConfirm] = useState('');
+
+  useEffect(() => {
+    if (!emailLink || step !== 'checking') return;
+    let active = true;
+    verification ??= checkVerifiedEmail(emailLink);
+    verification.then(result => {
+      if (!active) return;
+      linkConsumed = true;
+      verification = undefined;
+      setDraftEmail(result.email);
+      setVerified(result);
+      setStep(result.hasPassword ? 'login' : 'create');
+    }).catch(() => {
+      if (!active) return;
+      setStep('email');
+      linkConsumed = true;
+      verification = undefined;
+      setError('Could not verify your account. Open the latest link in the same browser or request a new one.');
+    });
+    return () => { active = false; };
+  }, [step]);
   const [issues, setIssues] = useState<Record<string, string>>({});
   const [isShaking, setIsShaking] = useState(false);
   const shakeTimer = useRef<number | null>(null);
@@ -1018,15 +1047,16 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword: existing, isDarkMode
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || step === 'checking') return;
+    setError('');
     const data = new FormData(event.currentTarget);
-    const email = String(data.get('email')).trim();
+    const email = String(data.get('email')).trim().toLowerCase();
     const password = String(data.get('password'));
     const form = event.currentTarget;
     const fields = {
-      email: emailError(email, hasPassword) || (form.querySelector<HTMLInputElement>('#email')?.validity.typeMismatch ? 'Enter a valid email address.' : ''),
-      password: passwordError(password, email, hasPassword),
-      confirm: !hasPassword ? (!data.get('confirm') ? 'Confirm your password.' : password !== data.get('confirm') ? 'Passwords do not match.' : '') : '',
+      email: emailError(email, true) || (form.querySelector<HTMLInputElement>('#email')?.validity.typeMismatch ? 'Enter a valid email address.' : ''),
+      password: enteringPassword ? passwordError(password, email, hasPassword) : '',
+      confirm: step === 'create' ? (!data.get('confirm') ? 'Confirm your password.' : password !== data.get('confirm') ? 'Passwords do not match.' : '') : '',
     };
     setIssues(fields);
     const first = Object.entries(fields).find(([, message]) => message);
@@ -1038,7 +1068,36 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword: existing, isDarkMode
     if (!window.crypto?.subtle) return setError('Open this app over HTTPS or localhost to continue.');
     setBusy(true);
     try {
-      if (!hasPassword) await onSetPassword(email, password);
+      if (!enteringPassword) {
+        const owner = await findAccount(email);
+        setDraftEmail(email);
+        if (owner) {
+          const hash = await forAccount(owner).password();
+          if (!hash) return setError('This profile is incomplete. Restore your backup before continuing.');
+          return setStep('login');
+        }
+        const invalid = emailError(email, false);
+        if (invalid) return setIssues({email: invalid});
+        if (!navigator.onLine) return setStep('create');
+        try {
+          await requestEmailCheck(email);
+          setStep('sent');
+        } catch (reason) { setError(cloudError(reason)); }
+        return;
+      }
+      if (verified) {
+        if (email !== verified.email || await findAccount(email)) return setError('Return to the email step and try again.');
+        if (!hasPassword) {
+          const { error } = await verified.auth.updateUser({ password, data: { tf_password_pending: false } });
+          if (error) return setError('Could not set your password. Try a stronger password or request a new link.');
+          setVerified({...verified, hasPassword: true});
+          setStep('login');
+        }
+        const auth = await cloudClient();
+        const { data: login, error } = await auth.signInWithPassword({ email, password });
+        if (error || login.session?.user.email?.toLowerCase() !== email) return setError(error ? cloudError(error) : 'Sign in again.');
+        await onSetPassword(email, password, login.session);
+      } else if (!hasPassword) await onSetPassword(email, password);
       else if (!await onLogin(email, password)) setError('Incorrect email or password. Try again.');
     } catch (error) {
       if (error instanceof DOMException && error.name === 'ConstraintError') {
@@ -1063,31 +1122,35 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword: existing, isDarkMode
       </div>
       <div className="auth-layout">
         <section className="auth-panel" aria-labelledby="auth-title">
-        <form key={String(hasPassword)} noValidate onSubmit={submit} onChange={event => {
+        <form key={step} noValidate onSubmit={submit} onChange={event => {
           setError('');
           const name = (event.target as HTMLInputElement).name;
           setIssues(prev => ({...prev, [name]: '', ...(name === 'password' ? {confirm: ''} : {})}));
         }}>
           <div>
-            <h1 id="auth-title">{hasPassword ? 'Welcome back' : 'Set up your account'}</h1>
-            <p>{hasPassword ? 'Sign in to view your transactions.' : 'One login for this browser and cloud sync. When online, we use these credentials to sign in or create your cloud account.'}</p>
+            <h1 id="auth-title">{{email:'Welcome', checking:'Checking your account', sent:'Check your inbox', login:'Welcome back', create:'Set your password'}[step]}</h1>
+            <p>{step === 'email' ? 'Enter your email to sign in or get started.' :
+              step === 'checking' ? 'Verifying your email...' :
+              step === 'sent' ? 'Open the link in this browser to continue. Check your spam folder if it hasn’t arrived.' :
+              hasPassword ? 'Enter your password to continue.' :
+              verified ? 'Choose a password to use on all your devices.' : 'You’re offline. Set a password for this device. Sign in online to connect with the same credentials.'}</p>
           </div>
           <div>
             <label htmlFor="email">Email address</label>
             <div className={`secret-field ${issues.email && isShaking ? 'field-shake' : ''}`}>
               <Mail size={17} aria-hidden="true"/>
-              <input id="email" name="email" type="email" autoComplete="username" placeholder="you@example.com" required autoCapitalize="none" spellCheck={false}
+              <input id="email" name="email" value={draftEmail} readOnly={step !== 'email' || busy} type="email" autoComplete="username" placeholder="you@example.com" required autoCapitalize="none" spellCheck={false}
                 onChange={event => setDraftEmail(event.target.value)}
                 aria-invalid={!!issues.email} aria-describedby={issues.email ? "email-error" : undefined}/>
             </div>
             {issues.email && <p role="alert" id="email-error">{issues.email}</p>}
           </div>
-          <div>
+          {enteringPassword && <div>
             <PasswordField label={hasPassword ? 'Password' : 'Create password'} name="password" error={issues.password} login={hasPassword}
               shake={isShaking} onValueChange={hasPassword ? undefined : setDraftPassword}/>
             {!hasPassword && <div id="password-help"><PasswordStrength password={draftPassword} email={draftEmail} /></div>}
-          </div>
-          {!hasPassword && (
+          </div>}
+          {step === 'create' && (
             <div>
               <PasswordField label="Confirm password" name="confirm" error={issues.confirm} shake={isShaking} onValueChange={setDraftConfirm}/>
               {!issues.confirm && draftConfirm.length > 0 && (
@@ -1098,18 +1161,28 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword: existing, isDarkMode
             </div>
           )}
           {error && <p role="alert">{error}</p>}
-          <button type="submit" disabled={busy}>
-            {busy ? 'Please wait…' : hasPassword ? 'Sign in' : 'Set password'} <ArrowRight size={18}/>
-          </button>
-          {existing && (
+          {step !== 'checking' && <button type="submit" disabled={busy}>
+            {busy ? 'Please wait…' : step === 'email' ? 'Continue' : step === 'sent' ? 'Resend link' : hasPassword ? 'Sign in' : 'Set password'} <ArrowRight size={18}/>
+          </button>}
+          {hasPassword && navigator.onLine && <button type="button" disabled={busy} onClick={async () => {
+            setBusy(true);
+            try {
+              const auth = await cloudClient();
+              const {error} = await auth.resetPasswordForEmail(draftEmail, {redirectTo: location.origin + '/'});
+              setError(error ? cloudError(error) : 'If your account is eligible, check your inbox for a reset link.');
+            } catch { setError('Could not send a reset link. Try again later.'); }
+            finally { setBusy(false); }
+          }}>Forgot password?</button>}
+          {step !== 'email' && step !== 'checking' && (
             <button type="button" className="font-semibold py-1" disabled={busy} onClick={() => {
               setIssues({});
               setError('');
               setDraftPassword('');
               setDraftConfirm('');
-              setLogin(!hasPassword);
+              setVerified(undefined);
+              setStep('email');
             }}>
-              {hasPassword ? 'Add another account' : 'Back to sign in'}
+              Use a different email
             </button>
           )}
         </form>
@@ -1125,7 +1198,7 @@ function LoginScreen({ onLogin, onSetPassword, hasPassword: existing, isDarkMode
 export default function App() {
   // Unmount the entire workspace on logout, including pending reads, filters and dialogs.
   const [generation, reset] = useState(0);
-  if (redirect) return <CloudReturn/>;
+  if (redirect && !emailLink) return <CloudReturn/>;
   return <Workspace key={generation} onExit={() => reset(value => value + 1)} />;
 }
 
@@ -1162,7 +1235,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
         const token = sessionStorage.getItem(sessionKey);
         const email = sessionStorage.getItem(sessionEmail);
         const owner = email === null ? primary : await findAccount(email);
-        if (owner && token && crypto.subtle &&
+        if ((!emailLink || linkConsumed) && owner && token && crypto.subtle &&
             await sessionDigest(token) === await forAccount(owner).session() && active) {
           setUnified(Boolean(await forAccount(owner).setup()));
           setAccount(owner);
@@ -1279,23 +1352,28 @@ function Workspace({ onExit }: { onExit: () => void }) {
     setAllTransactions(prev => prev.filter(tx => tx.uuid !== deletedUuid));
   };
 
-  const startSession = async (owner: Account, password: string) => {
+  const startSession = async (owner: Account, password: string, session?: Session) => {
     const token = uuidv4();
     await forAccount(owner).saveSession(await sessionDigest(token));
     clearCloud();
     const sharedLogin = Boolean(await forAccount(owner).setup());
     setUnified(sharedLogin);
-    setCloudNotice(sharedLogin ? await connectProfile(owner, password) : '');
+    if (session) {
+      await forAccount(owner).saveIdentity(session.user.id);
+      await forAccount(owner).saveSetup('connected');
+      remember(owner.id, session);
+    }
+    setCloudNotice(!session && sharedLogin ? await connectProfile(owner, password) : '');
     sessionStorage.setItem(sessionEmail, owner.email);
     sessionStorage.setItem(sessionKey, token);
     setAccount(owner);
   };
 
-  const handleSetPassword = async (email: string, password: string) => {
+  const handleSetPassword = async (email: string, password: string, session?: Session) => {
     if (await findAccount(email)) throw new DOMException('Duplicate account', 'ConstraintError');
     const owner = await createAccount(email, await hashPassword(password), Boolean(hasPassword), true);
     setHasPassword(true);
-    await startSession(owner, password);
+    await startSession(owner, password, session);
   };
 
   const handleLogin = async (email: string, password: string) => {
@@ -1303,7 +1381,23 @@ function Workspace({ onExit }: { onExit: () => void }) {
     if (!owner) return false;
     const storage = forAccount(owner);
     const hash = await storage.password();
-    if (typeof hash !== 'string' || !await verifyPassword(password, hash)) return false;
+    if (typeof hash !== 'string') return false;
+    const matches = await verifyPassword(password, hash);
+    if (navigator.onLine && await storage.setup() === 'connected') {
+      const identity = await storage.identity();
+      if (identity || matches) {
+        const auth = await cloudClient();
+        const { data, error } = await auth.signInWithPassword({ email, password });
+        if (error && error.status && error.status < 500) return false;
+        if (data.session) {
+          if (data.session.user.email?.toLowerCase() !== email || (identity && data.session.user.id !== identity)) return false;
+          if (!matches) await storage.updatePassword(await hashPassword(password));
+          await startSession(owner, password, data.session);
+          return true;
+        }
+      }
+    }
+    if (!matches) return false;
     if (!hash.includes('$')) await storage.updatePassword(await hashPassword(password));
     await startSession(owner, password);
     return true;
@@ -1423,7 +1517,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
   );
   if (hasPassword === null) return <main className="flow auth-screen" aria-busy="true" />;
   if (!account || !db) {
-    return <LoginScreen onLogin={handleLogin} onSetPassword={handleSetPassword} hasPassword={hasPassword} isDarkMode={isDarkMode} toggleDarkMode={toggleDarkMode} />;
+    return <LoginScreen onLogin={handleLogin} onSetPassword={handleSetPassword} isDarkMode={isDarkMode} toggleDarkMode={toggleDarkMode} />;
   }
 
   return (
@@ -1442,7 +1536,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
               </div>
             </div>
             <div className="flex items-center space-x-2">
-              <CloudAccount account={account} unified={unified} onSync={fetchData} onConnected={() => setCloudNotice('')}/>
+              <CloudAccount signIn={handleLogout} account={account} unified={unified} onSync={fetchData} onConnected={() => setCloudNotice('')}/>
               <Tooltip text="Share transactions">
                 <button aria-label="Share transactions" aria-haspopup="dialog" onClick={() => setSharing(true)}><Share2 size={17}/></button>
               </Tooltip>
