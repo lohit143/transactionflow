@@ -7,6 +7,12 @@ After connecting custom SMTP in Supabase Authentication → Emails, set these su
 | Confirm sign up | Confirm your Transaction Flow email address | [confirmation.html](confirmation.html) |
 | Magic Link | Continue to Transaction Flow | [magic-link.html](magic-link.html) |
 | Reset password | Reset your Transaction Flow cloud password | [recovery.html](recovery.html) |
+| Security → Password changed | Your Transaction Flow password was updated | [password-changed.html](password-changed.html) |
+| Security → Email address changed | Your Transaction Flow email address was changed | [email-changed.html](email-changed.html) |
+| Security → Sign-in method linked | A sign-in method was linked to your Transaction Flow account | [identity-linked.html](identity-linked.html) |
+| Security → Sign-in method removed | A sign-in method was removed from your Transaction Flow account | [identity-unlinked.html](identity-unlinked.html) |
+
+Use the Security section for these four notifications. The separate **Change email address** authentication template confirms a pending change and needs its own verification link.
 
 Keep `{{ .ConfirmationURL }}` intact so Supabase supplies the verification link and redirect. Disable link tracking in the mail provider. Check the logo at the production URL and test both flows with a test account before rollout. Committing these files alone does not update hosted Supabase.
 

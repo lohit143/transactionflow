@@ -694,8 +694,23 @@ body:has(.new-dialog[open]) { overflow: hidden; }
   font-variant-numeric: tabular-nums;
 }
 .pair-hint strong { font-size: 14px; }
-.auth-panel #otp { font-variant-numeric: tabular-nums; letter-spacing: .14em; }
-.auth-panel #otp::placeholder { letter-spacing: normal; }
+.email-code { min-width: 0; }
+.email-code legend { font-weight: 600; margin-bottom: 7px; }
+.email-code > div { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: clamp(4px, 1.4vw, 7px); }
+.auth-panel .email-code input {
+  padding: 0;
+  min-width: 0;
+  height: 44px;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.auth-panel .email-code input:focus {
+  outline: 2px solid #376ad4;
+  outline-offset: 1px;
+}
+.dark .auth-panel .email-code input:focus { outline-color: #8dbdff; }
 .auth-panel button[type=button]:disabled { cursor: default; color: var(--muted); }
 .secret-field { position: relative; }
 .secret-field > svg { position: absolute; top: 50%; transform: translateY(-50%); left: 13px; color: var(--muted); pointer-events: none; }

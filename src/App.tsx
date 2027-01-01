@@ -1,4 +1,5 @@
 import { pendingDevice, pairingCode, forgetDevice } from './pairing';
+import EmailCode, { codeLength } from './EmailCode';
 import { displayDate, displayTime } from './ledgerFormat';
 import React, { useState, useMemo, useLayoutEffect, useEffect, useRef, useCallback, type ReactNode } from 'react';
 
@@ -1138,10 +1139,15 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
         return;
       }
       if (step === 'sent') {
-        const code = String(data.get('otp')).trim();
-        if (!/^\d{6,10}$/.test(code)) return setError('Enter the numeric code from your email.');
+        const code = data.getAll('otp').join('');
+        if (code.length !== codeLength || !/^\d+$/.test(code)) return setError('Enter all 8 digits from your email.');
         try { finishCheck(await confirmOtp(email, code)); }
-        catch { setError('Code invalid or expired. Check the latest email.'); }
+        catch {
+          const digits = form.querySelectorAll<HTMLInputElement>('input[name="otp"]');
+          digits.forEach(input => { input.value = ''; });
+          digits[0]?.focus();
+          setError('Code invalid or expired. Check the latest email.');
+        }
         return;
       }
       if (!enteringPassword) {
@@ -1224,11 +1230,7 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
             {issues.email && <p role="alert" id="email-error">{issues.email}</p>}
           </div>
           {step === 'sent' && device && <>
-            <div>
-              <label htmlFor="otp">Email code</label>
-              <input key={device.channel} id="otp" name="otp" inputMode="numeric" autoComplete="one-time-code"
-                placeholder="Enter code from email" maxLength={10} readOnly={busy}/>
-            </div>
+            <EmailCode key={device.channel} busy={busy}/>
             <div className="pair-hint">
               <strong>Device number {pairingCode(device.mailbox)}</strong>
               <small>Opening the link elsewhere? Match this number there within 10 minutes. Keep this screen open.</small>

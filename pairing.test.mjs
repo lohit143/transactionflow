@@ -7,6 +7,7 @@ const url = server.resolvedUrls.local[0]
 const browser = await chromium.launch({channel:'chrome'})
 try {
   const email = 'mobile@example.org'
+  const attempts = []
   const exp = Math.floor(Date.now()/1000)+3600
   const user = {id:'pair-test', email}
   const session = {user, access_token:'e30.'+Buffer.from(JSON.stringify({exp})).toString('base64url')+'.YWJj',
@@ -27,6 +28,7 @@ try {
         return ok({})
       }
       if(path==='verify'){
+        attempts.push(data.token)
         assert.equal(data.type,'email')
         return data.token==='12345678'?ok(session):route.fulfill({status:403,json:{error_code:'otp_expired'}})
       }
@@ -82,12 +84,25 @@ try {
   console.log('Cross-device confirmation, pending refresh and password setup passed')
   const other=await device()
   await start(other)
-  await other.locator('#otp').fill('000000')
-  await other.getByText('Verify code').click()
+  const boxes = other.locator('input[name=otp]')
+  assert.equal(await boxes.count(),8)
+  await other.setViewportSize({width:320,height:720})
+  assert.ok(await other.locator('.email-code').evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await other.locator('#otp').pressSequentially('01')
+  await other.keyboard.press('Backspace')
+  assert.equal(await boxes.nth(1).inputValue(),'')
+  await other.keyboard.type('000000')
+  assert.equal(attempts.length,0)
+  await other.keyboard.type('0')
   await other.getByText(/Code invalid/).waitFor()
-  await other.locator('#otp').fill('12345678')
-  await other.getByText('Verify code').click()
+  assert.deepEqual(attempts,['00000000'])
+  await boxes.nth(2).evaluate(el=>{
+    const clipboardData=new DataTransfer()
+    clipboardData.setData('text','1234 5678')
+    el.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}))
+  })
   await other.locator('#confirm').waitFor()
+  assert.deepEqual(attempts,['00000000','12345678'])
   assert.equal(sent,2)
   console.log('OTP rejection and success without resend passed')
   const waiting = await device()
@@ -103,6 +118,11 @@ try {
   await waiting.reload()
   await waiting.getByRole('button',{name:'Continue',exact:true}).waitFor()
   assert.equal(sent,3)
+  const autofill=await device()
+  await start(autofill)
+  await autofill.locator('#otp').fill('12345678')
+  await autofill.locator('#confirm').waitFor()
+  assert.equal(attempts.length,3)
   console.log('Declining pairing leaves the requesting device unverified. Cancellation survives reload.')
 } finally {
   await browser.close()
