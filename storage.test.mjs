@@ -120,6 +120,13 @@ test('sharing exposes only chosen fields and rows, with sender-only revocation',
   await assert.rejects(a.share('unknown@test.com', [row], ['amount']));
   await assert.rejects(c.share('b@test.com', [row], ['amount']));
   await assert.rejects(a.share('b@test.com', [row], []));
+  await assert.rejects(a.share(['b@test.com','missing@test.com'],[row],['amount']));
+  assert.deepEqual(await b.listShares('recipient'),[]);
+  await a.share(['b@test.com','B@test.com','c@test.com'],[row],['amount']);
+  assert.equal((await a.listShares('sender')).length,2);
+  await a.revoke((await b.listShares('recipient'))[0].shareId);
+  assert.equal((await c.listShares('recipient')).length,1);
+  await a.revoke((await c.listShares('recipient'))[0].shareId);
   await a.share('B@test.com', [row], ['amount', 'uuid', 'localMeta']);
   await a.importTransactions([{ ...row, amount: 300 }]);
   const [copy] = await b.listShares('recipient');
@@ -221,4 +228,28 @@ test('local password verification rejects wrong passwords and separates session 
   assert.equal(await verifyPassword('another test passphrase', hash), false);
   assert.ok(passwordError('short', 'a@test.com', false));
   assert.notEqual(await sessionDigest('session-a'), await sessionDigest('session-b'));
+});
+
+test('CSV review handles duplicates, prior choices, pending deletions and stale ledger rollback', async () => {
+  const {reviewImport,parseEntry} = await import('./src/importReview.ts');
+  globalThis.indexedDB = new IDBFactory();
+  await db.addTransaction(row);
+  const saved = await db.syncRows();
+  const changed = {...row,amount:75};
+  assert.throws(()=>parseEntry({...row,amount:'3oops'}));
+  assert.equal(reviewImport(saved,[row],[]).writes.length,0);
+  assert.equal(reviewImport(saved,[changed],[]).conflict.current.row.amount,row.amount);
+  assert.equal(reviewImport(saved,[changed],['keep']).writes.length,0);
+  assert.equal(reviewImport(saved,[changed],['import']).updated,1);
+  assert.equal(reviewImport([], [row,changed],[]).conflict.current.line,1);
+  assert.deepEqual(reviewImport([], [row,changed],['import']).writes,[changed]);
+  const separate = {...changed,uuid:'another'};
+  assert.equal(reviewImport(saved,[separate],[]).conflict.separate,true);
+  assert.equal(reviewImport(saved,[separate],['import']).added,1);
+  const deleted = [{uuid:row.uuid,localMeta:{...saved[0].localMeta,deleted:true}}];
+  assert.equal(reviewImport(deleted,[row],[]).conflict.current.deleted,true);
+  assert.equal(reviewImport(deleted,[row],['import']).restored,1);
+  await db.importTransactions([changed],saved);
+  await assert.rejects(db.importTransactions([row,separate],saved));
+  assert.deepEqual((await db.getAllTransactions()).map(entry=>entry.amount),[75]);
 });

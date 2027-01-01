@@ -210,7 +210,26 @@ export function forAccount({ id, email }: Account) {
     });
   }
 
+  async function snapshotRows(selected: Transaction[], fields: ShareField[]) {
+    const allowed = fields.filter(field => Object.keys(shareFields).includes(field));
+    if (!selected.length || !allowed.length) {
+      throw new Error('Select transactions and fields to share.');
+    }
+    const requests = await run(name, 'readonly', store => {
+      const reads = selected.map(row => store.get(key(row.uuid)));
+      return () => reads;
+    });
+    return requests.map(({ result }, index) => {
+      if (!result || result.localMeta.deleted || result.localAccountId !== id ||
+          allowed.some(field => (result[field] ?? '') !== (selected[index][field] ?? ''))) {
+        throw new Error('Transactions changed. Reload and review your selection.');
+      }
+      return projectRow(result, allowed);
+    });
+  }
+
   return {
+    snapshotRows,
     password: () => getConfig(passwordKey(id)),
     identity: async () => await getConfig('identity:' + id) ?? await getConfig('sync.local:' + id),
     saveIdentity: (uid: string) => save('identity:' + id, uid),
@@ -289,31 +308,26 @@ export function forAccount({ id, email }: Account) {
       return emails.sort();
     },
 
-    async share(address: string, selected: Transaction[], fields: ShareField[]) {
-      const recipient = await findAccount(address);
-      if (!recipient) throw new Error('This email does not exist on this platform.');
-      if (recipient.id === id) throw new Error('You cannot share transactions with your own account.');
-      const allowed = fields.filter(field => Object.keys(shareFields).includes(field));
-      if (!selected.length || !allowed.length) {
-        throw new Error('Select transactions and fields to share.');
-      }
-      const requests = await run(name, 'readonly', store => {
-        const reads = selected.map(row => store.get(key(row.uuid)));
-        return () => reads;
-      });
-      const rows = requests.map(({ result }, index) => {
-        if (!result || result.localMeta.deleted || result.localAccountId !== id ||
-            allowed.some(field => (result[field] ?? '') !== (selected[index][field] ?? ''))) {
-          throw new Error('Transactions changed. Reload and review your selection.');
-        }
-        return projectRow(result, allowed);
-      });
-      const snapshot: Share = {
-        shareId: crypto.randomUUID(), sender: id, recipient: recipient.id,
-        from: email, to: recipient.email, created: Date.now(), rows,
-      };
+    async share(address: string | string[], selected: Transaction[], fields: ShareField[]) {
+      const addresses = Array.isArray(address) ? address : [address];
+      const unique = [...new Set(addresses.map(value => value.trim().toLowerCase()))];
+      if (!unique.length || unique.length > 20) throw new Error('Choose 1 to 20 recipients.');
+      const recipients = await Promise.all(unique.map(async value => {
+        const recipient = value && await findAccount(value);
+        if (!recipient) throw new Error('Check the local account email for ' + value);
+        if (recipient.id === id) throw new Error('You cannot share transactions with your own account.');
+        return recipient;
+      }));
+      const rows = await snapshotRows(selected, fields);
+      const created = Date.now();
       return run('shares', 'readwrite', store => {
-        store.add(snapshot);
+        for (const recipient of recipients) {
+          const snapshot: Share = {
+            shareId: crypto.randomUUID(), sender: id, recipient: recipient.id,
+            from: email, to: recipient.email, created, rows,
+          };
+          store.add(snapshot);
+        }
         return () => undefined;
       });
     },
@@ -373,10 +387,16 @@ export function forAccount({ id, email }: Account) {
         : restore()
     },
 
-    importTransactions(rows: Transaction[]) {
-      // Preserve CSV upsert semantics: the last occurrence of a UUID wins.
+    importTransactions(rows: Transaction[], expected?: StoredTransaction[]) {
+      // Compare and write in one transaction so sync cannot invalidate a reviewed choice.
       const unique = new Map(rows.map(row => [row.uuid, row]));
       return run(name, 'readwrite', store => {
+        if (expected) {
+          const current = store.index('localAccountId').getAll(id);
+          current.onsuccess = () => {
+            if (JSON.stringify(current.result) !== JSON.stringify(expected)) store.transaction.abort();
+          };
+        }
         for (const row of unique.values()) {
           const read = store.get(key(row.uuid));
           read.onsuccess = () => {

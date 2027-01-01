@@ -65,6 +65,7 @@ export function remember(id: string, session: Session) {
   sessionStorage.setItem(storageKey, JSON.stringify({
     id, uid: session.user.id, access_token: session.access_token, refresh_token: session.refresh_token,
   }))
+  window.dispatchEvent(new Event('tf-share-change'))
 }
 
 export function credentials(id: string) {
@@ -83,6 +84,7 @@ export function credentials(id: string) {
 
 export function clearCloud() {
   sessionStorage.removeItem(storageKey)
+  window.dispatchEvent(new Event('tf-share-change'))
 }
 
 // A link can start a password step, never unlock the ledger directly.

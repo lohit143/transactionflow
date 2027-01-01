@@ -1,5 +1,8 @@
+import { Direction, TransactionCells } from './TransactionCells';
+import { cloudList, sendCloud, shareClient } from './cloudShares';
+import type { Account } from './storage';
 import { useEffect, useRef, useState } from 'react';
-import { CalendarDays, Inbox, Loader2, Search, Send, Share2, X } from 'lucide-react';
+import { ArrowLeft, Cloud, Monitor, ShieldCheck, ChevronDown, CalendarDays, Inbox, Loader2, Search, Send, Share2, X } from 'lucide-react';
 import { displayDate, displayTime } from './ledgerFormat';
 import { shareFields, type forAccount, type Share, type SharedRow, type ShareField, type Transaction } from './storage';
 
@@ -9,7 +12,7 @@ const tabs = ['Share', 'Received', 'Sent'] as const;
 type Tab = typeof tabs[number];
 const icons = { Share: Share2, Received: Inbox, Sent: Send };
 type Preset = 'week' | 'month' | 'last4' | 'last8' | '';
-type Props = { onDismiss: () => void; db: ReturnType<typeof forAccount>; transactions: Transaction[] };
+type Props = { owner: Account; uid: string; unread: boolean; onDismiss: () => void; db: ReturnType<typeof forAccount>; transactions: Transaction[] };
 
 function toIsoDate(date: Date) {
   const year = date.getFullYear();
@@ -19,18 +22,35 @@ function toIsoDate(date: Date) {
 }
 
 function Snapshot({ rows }: { rows: SharedRow[] }) {
-  return <ol className="share-rows">{rows.map((row, index) =>
-    <li key={index}>{fields.filter(field => field in row).map(field =>
-      <span key={field}><small>{shareFields[field]}</small> {field === 'amount'
-        ? currency.format(Number(row[field])) : field === 'time' && row.time ? displayTime(row.time)
-        : field === 'date' && row.date ? displayDate(row.date) : row[field] || '—'}</span>)}</li>
-  )}</ol>;
+  return <ol className="share-rows">{rows.map((row, index) => {
+    const debit = row.type === 'debit';
+    const description = row.counterparty || (row.type ? debit ? 'Money paid' : 'Money received' : 'Transaction ' + (index + 1));
+    return <li key={index}>
+      {row.type && <Direction debit={debit}/>}
+      <div className="copy-description">
+        <strong>{description}</strong>
+        <small>{[row.date && displayDate(row.date), row.time && displayTime(row.time), row.paymentMode].filter(Boolean).join(' · ')}</small>
+        {row.remarks && <p>{row.remarks}</p>}
+        {row.refId && <small>Reference · {row.refId}</small>}
+      </div>
+      {row.amount !== undefined && <strong className={row.type ? debit ? 'paid' : 'received' : ''}>
+        {row.type && (debit ? '−' : '+')}{currency.format(row.amount)}
+      </strong>}
+    </li>;
+  })}</ol>;
 }
 
-export default function Sharing({ db, transactions, onDismiss }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
+export default function Sharing({ owner, uid, unread, db, transactions, onDismiss }: Props) {
+  const title = useRef<HTMLHeadingElement>(null);
+  const [search,setSearch] = useState('');
+  const query = search.trim().toLowerCase();
   const channel = useRef<BroadcastChannel | null>(null);
-  const [tab, setTab] = useState<Tab>('Share');
+  const [tab, setTab] = useState<Tab>(unread ? 'Received' : 'Share');
+  const [cloud, setCloud] = useState(unread);
+  const [included, setIncluded] = useState(fields);
+  const [loading, setLoading] = useState(unread);
+  const [loadError, setLoadError] = useState('');
+  const [recipients, setRecipients] = useState<string[]>([]);
   const [address, setAddress] = useState('');
   const [emailSuggestions, setEmailSuggestions] = useState<string[]>([]);
   const [isSearchingEmails, setIsSearchingEmails] = useState(false);
@@ -46,19 +66,21 @@ export default function Sharing({ db, transactions, onDismiss }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [revision, refresh] = useState(0);
-  const visibleTransactions = transactions.filter(row => {
-    if (dateFrom && row.date < dateFrom) return false;
-    if (dateTo && row.date > dateTo) return false;
-    return true;
-  });
-  const selected = transactions.filter(row => chosen.includes(row.uuid));
-  const hiddenCount = selected.length - visibleTransactions.filter(row => chosen.includes(row.uuid)).length;
+  const searchResults = transactions.filter(row => !query ||
+    [row.counterparty,row.remarks,row.refId,row.amount,row.type,row.paymentMode,row.date]
+      .some(value => String(value ?? '').toLowerCase().includes(query)));
+  const visibleTransactions = searchResults.filter(row =>
+    (!dateFrom || row.date >= dateFrom) && (!dateTo || row.date <= dateTo)
+  ).sort((a,b) => (b.date+b.time).localeCompare(a.date+a.time));
+  const selectedIds = new Set(chosen);
+  const selected = transactions.filter(row => selectedIds.has(row.uuid));
+  const hiddenCount = selected.length - visibleTransactions.filter(row => selectedIds.has(row.uuid)).length;
   const TabIcon = icons[tab];
-  const allVisibleSelected = visibleTransactions.length > 0 && visibleTransactions.every(row => chosen.includes(row.uuid));
+  const allVisibleSelected = visibleTransactions.length > 0 && visibleTransactions.every(row => selectedIds.has(row.uuid));
 
   useEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
+    window.scrollTo(0,0);
+    title.current?.focus({preventScroll:true});
     const update = () => refresh(n => n + 1);
     if ('BroadcastChannel' in window) {
       channel.current = new BroadcastChannel('transactionFlow.shares');
@@ -68,26 +90,40 @@ export default function Sharing({ db, transactions, onDismiss }: Props) {
     return () => {
       channel.current?.close();
       window.removeEventListener('focus', update);
-      node.close();
+
     };
   }, []);
 
   useEffect(() => {
     if (tab === 'Share') return;
     let active = true;
-    db.listShares(tab === 'Sent' ? 'sender' : 'recipient').then(list => {
-      if (active) setShares(list);
+    const timer = cloud ? window.setInterval(() => refresh(n => n + 1), 30000) : undefined;
+    const request = cloud ? cloudList(owner, uid, tab === 'Sent') : db.listShares(tab === 'Sent' ? 'sender' : 'recipient');
+    request.then(async list => {
+      if (!active) return;
+      setLoading(false);
+      setLoadError('');
+      setShares(list);
+      if (cloud && tab === 'Received' && list.length && unread && !document.hidden) {
+        const client = await shareClient(owner, uid);
+        for (let i = 0; active && i < list.length; i += 50) {
+          const ids = list.slice(i, i + 50).map(item => item.shareId);
+          await client.from('transaction_shares').update({ seen: true }).eq('recipient', uid).in('id', ids);
+        }
+        if (active) window.dispatchEvent(new Event('tf-share-change'));
+      }
     }).catch(() => {
       if (active) {
         setShares([]);
-        setError('Could not load shared transactions.');
+        setLoading(false);
+        setLoadError(cloud ? 'Cloud shares unavailable. Check your connection and sign in again.' : 'Could not load shared transactions.');
       }
     });
-    return () => { active = false; };
-  }, [tab, db, revision]);
+    return () => { active = false; clearInterval(timer); };
+  }, [tab, db, revision, cloud, uid, owner, unread]);
 
   useEffect(() => {
-    if (tab !== 'Share') return;
+    if (tab !== 'Share' || cloud) return;
     let active = true;
     setIsSearchingEmails(true);
     const timer = window.setTimeout(() => {
@@ -97,7 +133,7 @@ export default function Sharing({ db, transactions, onDismiss }: Props) {
         const matches = query
           ? accounts.filter(email => email.toLowerCase().includes(query))
           : accounts;
-        setEmailSuggestions(matches);
+        setEmailSuggestions(matches.filter(email => !recipients.includes(email.toLowerCase())));
         setHighlightedEmailIdx(-1);
       }).catch(() => {
         if (active) setEmailSuggestions([]);
@@ -109,7 +145,7 @@ export default function Sharing({ db, transactions, onDismiss }: Props) {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [address, tab, db]);
+  }, [address, tab, db, cloud, recipients]);
 
   useEffect(() => {
     if (!isEmailDropdownOpen) return;
@@ -126,18 +162,41 @@ export default function Sharing({ db, transactions, onDismiss }: Props) {
     setError('');
     setIsEmailDropdownOpen(false);
     setShares([]);
+    setLoading(next !== 'Share');
+    setLoadError('');
     setTab(next);
+    window.scrollTo(0,0);
+  }
+
+  function collect(value: string) {
+    const emails = value.toLowerCase().split(/[\s,;]+/).filter(Boolean);
+    const combined = [...new Set([...recipients, ...emails])];
+    if (!combined.length || combined.some(email => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+      setError('Enter a valid email for each recipient.');
+      return;
+    }
+    if (combined.length > 20) {
+      setError('Choose up to 20 recipients.');
+      return;
+    }
+    return combined;
+  }
+
+  function addRecipient(value: string) {
+    const next = collect(value);
+    if (!next) return;
+    setRecipients(next);
+    setAddress('');
+    setError('');
+    setHighlightedEmailIdx(-1);
+    setIsEmailDropdownOpen(false);
   }
 
   async function save(shareId?: string) {
     setError('');
+    const targets = shareId ? [] : collect(address);
+    if (!targets) return;
     if (!shareId) {
-      const trimmed = address.trim().toLowerCase();
-      const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!trimmed || !emailPattern.test(trimmed)) {
-        setError('Please enter a valid email address.');
-        return;
-      }
       if (!selected.length) {
         setError('Please select at least one transaction to share.');
         return;
@@ -146,16 +205,25 @@ export default function Sharing({ db, transactions, onDismiss }: Props) {
     setBusy(true);
     try {
       if (shareId) {
-        await db.revoke(shareId);
+        if (cloud) {
+          const client = await shareClient(owner, uid);
+          const { error } = await client.from('transaction_shares').delete().eq('sender', uid).eq('id', shareId);
+          if (error) throw new Error('Could not revoke access. Try again.');
+        } else await db.revoke(shareId);
         setShares(current => current.filter(item => item.shareId !== shareId));
       } else {
-        await db.share(address, selected, fields);
+        if (cloud) {
+          const rows = await db.snapshotRows(selected, included);
+          await sendCloud(owner, uid, targets, rows);
+        } else await db.share(targets, selected, included);
+        setRecipients([]);
         setAddress('');
         setDatesOpen(false);
         setDateFrom('');
         setDateTo('');
         setPreset('');
         setChosen([]);
+        setSearch('');
         setIsEmailDropdownOpen(false);
         changeTab('Sent');
       }
@@ -182,128 +250,56 @@ export default function Sharing({ db, transactions, onDismiss }: Props) {
       const to = toIsoDate(today);
       setDateFrom(from);
       setDateTo(to);
-      setChosen(transactions.filter(row => row.date >= from && row.date <= to).map(row => row.uuid));
+      setChosen(searchResults.filter(row => row.date >= from && row.date <= to).map(row => row.uuid));
       return;
     }
 
     const count = next === 'last4' ? 4 : 8;
     setDateFrom('');
     setDateTo('');
-    const latestIds = [...transactions]
+    const latestIds = [...searchResults]
       .sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`))
       .slice(0, count)
       .map(row => row.uuid);
     setChosen(latestIds);
   }
 
-  return <dialog ref={dialog} className="new-dialog sharing" aria-labelledby="sharing-title"
-    onCancel={event => { event.preventDefault(); if (!busy) onDismiss(); }}>
-    <div className="dialog-heading">
-      <div><h2 id="sharing-title">Local sharing</h2>
-        <small>Share read-only copies with accounts in this browser.</small></div>
-      <button aria-label="Close" disabled={busy} onClick={onDismiss}><X size={18}/></button>
+  useEffect(() => {
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !event.defaultPrevented && !busy && !document.querySelector('dialog[open]')) onDismiss();
+    }
+    window.addEventListener('keydown',escape);
+    return () => window.removeEventListener('keydown',escape);
+  },[onDismiss,busy]);
+
+  return <section className="sharing share-page" aria-labelledby="sharing-title">
+    <button className="return-ledger" disabled={busy} onClick={onDismiss}><ArrowLeft size={16}/>Back to transactions</button>
+    <div className="share-title">
+      <h2 id="sharing-title" ref={title} tabIndex={-1}>Share transactions</h2>
+      <div className="share-switch">
+        {[false, true].map(remote => <button key={String(remote)} disabled={busy || (remote && !uid)}
+          aria-pressed={cloud === remote} onClick={() => {
+            if (remote === cloud) return;
+            setCloud(remote);
+            setRecipients([]);
+            setAddress('');
+            setEmailSuggestions([]);
+            setIsSearchingEmails(false);
+            changeTab(remote && unread ? 'Received' : tab);
+          }}>{remote ? <Cloud size={16}/> : <Monitor size={16}/>}{remote ? (unread ? 'Cloud • New' : 'Cloud') : 'This browser'}</button>)}
+      </div>
     </div>
-    <div className="share-content">
       <div className="share-tabs">{tabs.map(name => {
         const Icon = icons[name];
         return <button key={name} disabled={busy} aria-pressed={name === tab}
           onClick={() => { if (name !== tab) changeTab(name); }}><Icon size={15}/>{name}</button>;
       })}</div>
-      {tab === 'Share' ? <>
-        <div ref={emailWrapRef} className="share-email-wrap">
-          <label htmlFor="share-address">Share with</label>
-            <div className="share-email-field">
-              <Search size={15} className="share-email-icon" aria-hidden="true" />
-              <input
-                id="share-address"
-                type="email"
-                autoComplete="off"
-                placeholder="Search local accounts by email"
-                value={address}
-                onFocus={() => setIsEmailDropdownOpen(true)}
-                onChange={event => {
-                  setAddress(event.target.value);
-                  setError('');
-                  setIsEmailDropdownOpen(true);
-                }}
-                onKeyDown={event => {
-                  if (event.key === 'Escape' && isEmailDropdownOpen) {
-                    event.preventDefault();
-                    setIsEmailDropdownOpen(false);
-                    return;
-                  }
-                  if (event.key === 'Tab') setIsEmailDropdownOpen(false);
-                  if (!isEmailDropdownOpen || !emailSuggestions.length) return;
-                  if (event.key === 'ArrowDown') {
-                    event.preventDefault();
-                    setHighlightedEmailIdx(prev => (prev + 1) % emailSuggestions.length);
-                  } else if (event.key === 'ArrowUp') {
-                    event.preventDefault();
-                    setHighlightedEmailIdx(prev => (prev <= 0 ? emailSuggestions.length - 1 : prev - 1));
-                  } else if (event.key === 'Enter' && highlightedEmailIdx >= 0) {
-                    event.preventDefault();
-                    setAddress(emailSuggestions[highlightedEmailIdx]);
-                    setError('');
-                    setIsEmailDropdownOpen(false);
-                  }
-                }}
-              />
-              {isSearchingEmails ? (
-                <span className="share-email-trailing" aria-label="Searching accounts">
-                  <Loader2 size={15} className="share-email-spin" />
-                </span>
-              ) : address ? (
-                <button
-                  type="button"
-                  className="share-email-trailing"
-                  aria-label="Clear email"
-                  onClick={() => {
-                    setAddress('');
-                    setError('');
-                    setIsEmailDropdownOpen(true);
-                  }}
-                >
-                  <X size={15} />
-                </button>
-              ) : null}
-            </div>
-          {isEmailDropdownOpen && (
-            <div className="share-email-dropdown" role="listbox" aria-label="Matching accounts">
-              {isSearchingEmails ? (
-                <div className="share-email-status">
-                  <Loader2 size={14} className="share-email-spin" />
-                  <span>Searching accounts...</span>
-                </div>
-              ) : emailSuggestions.length > 0 ? (
-                emailSuggestions.map((email, idx) => (
-                  <button
-                    key={email}
-                    type="button"
-                    role="option"
-                    aria-selected={idx === highlightedEmailIdx}
-                    onClick={() => {
-                      setAddress(email);
-                      setError('');
-                      setIsEmailDropdownOpen(false);
-                    }}
-                  >
-                    {email}
-                  </button>
-                ))
-              ) : (
-                <div className="share-email-status">
-                  <span>
-                    {address.trim()
-                      ? `No matching account found for "${address.trim()}"`
-                      : 'No other local accounts on this browser yet'}
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+
+    <div className="share-content">
+      {tab === 'Share' ? <div className="share-layout">
+        <div className="share-source">
         <div className="share-picker-header">
-          <strong>Transactions</strong>
+          <h3>Transactions <small>{visibleTransactions.length}</small></h3>
           <div className="share-picker-actions">
             {(dateFrom || dateTo) && <button onClick={() => { setDateFrom(''); setDateTo(''); setPreset(''); }}>Clear dates</button>}
             <button aria-expanded={datesOpen} onClick={() => setDatesOpen(!datesOpen)}>
@@ -311,6 +307,7 @@ export default function Sharing({ db, transactions, onDismiss }: Props) {
             </button>
           </div>
         </div>
+        <label className="share-search"><Search size={17}/><input type="search" aria-label="Search transactions" placeholder="Search name, amount or reference" value={search} onChange={e => { setPreset(''); setSearch(e.target.value); }}/></label>
         {datesOpen && <div className="share-date-range">
           <label>From
             <input type="date" value={dateFrom} max={dateTo || undefined}
@@ -330,7 +327,7 @@ export default function Sharing({ db, transactions, onDismiss }: Props) {
         </div>
         <div className="share-ledger">
         <div className="share-picker-header">
-          <small aria-live="polite">{selected.length} selected{hiddenCount > 0 && ' · ' + hiddenCount + ' hidden by dates'}</small>
+          <small aria-live="polite">{selected.length} selected{hiddenCount > 0 && ' · ' + hiddenCount + ' hidden by filters'}</small>
           <div className="share-picker-actions">
             {hiddenCount > 0 && <button onClick={() => { setChosen([]); setPreset(''); }}>Clear all</button>}
             {visibleTransactions.length > 0 && (
@@ -343,28 +340,151 @@ export default function Sharing({ db, transactions, onDismiss }: Props) {
                   setChosen(Array.from(new Set([...chosen, ...visibleTransactions.map(row => row.uuid)])));
                 }
               }}>
-                {allVisibleSelected ? 'Deselect' : 'Select'} {dateFrom || dateTo ? 'visible' : 'all'}
+                {allVisibleSelected ? 'Deselect' : 'Select'} {query || dateFrom || dateTo ? 'visible' : 'all'}
               </button>
             )}
           </div>
         </div>
         <div className="share-picker">
-          {!visibleTransactions.length && <p>{transactions.length ? 'No transactions in this date range.' : 'Add a transaction before sharing.'}</p>}
-          {visibleTransactions.map(row => <label key={row.uuid}>
-            <input type="checkbox" checked={chosen.includes(row.uuid)} onChange={event => {
+          {!visibleTransactions.length && <p>{transactions.length ? 'No matching transactions. Try another search or date range.' : 'Add a transaction before sharing.'}</p>}
+          {visibleTransactions.map(row => <label className="entry" key={row.uuid}>
+            <input type="checkbox" checked={selectedIds.has(row.uuid)} onChange={event => {
               setPreset('');
               setChosen(event.target.checked ? [...chosen, row.uuid] : chosen.filter(key => key !== row.uuid));
             }}/>
-            <span>{row.counterparty || (row.type === 'credit' ? 'Money received' : 'Money paid')}
-              <small>{[displayDate(row.date), displayTime(row.time), row.remarks || row.refId].filter(Boolean).join(' · ')}</small></span>
-            <b className={row.type === 'credit' ? 'received' : 'paid'}>{row.type === 'credit' ? '+' : '−'}{currency.format(row.amount)}</b>
+            <TransactionCells tx={row}/>
           </label>)}
         </div>
         </div>
-        <button className="share-action" disabled={busy || !selected.length}
-          onClick={() => save()}><Send size={15}/>{selected.length ? 'Share (' + selected.length + ')' : 'Share transactions'}</button>
-      </> : <>
-        {!shares.length && <div className="share-empty"><TabIcon size={26}/>
+
+        </div>
+        <aside className="share-compose">
+          <div className="share-cover">
+            <small>{cloud ? 'Cloud sharing' : 'This browser'}</small>
+            <strong aria-live="polite">{selected.length} selected</strong>
+            <svg viewBox="0 0 144 96" aria-hidden="true" fill="none" stroke="currentColor">
+              {Array.from({length:9},(_,i) => <path key={i} opacity={1-i*.09} transform={'translate(0 '+i*4+')'} d="M16 32 120 5 92 55 63 39 100 17 50 34Z"/>)}
+              <path fill="#b9ddff" stroke="none" d="M16 32 120 5 92 55 63 39 100 17 50 34Z"/>
+            </svg>
+          </div>
+          <div className="share-options">
+        <div ref={emailWrapRef} className="share-email-wrap">
+          <label htmlFor="share-address">Recipients</label>
+          <small>Add up to 20 emails, separated by commas.</small>
+          <div className="share-recipients">{recipients.map(email =>
+            <button key={email} disabled={busy} aria-label={'Remove ' + email} onClick={() => {
+              setRecipients(recipients.filter(item => item !== email));
+              setError('');
+            }}><span>{email}</span><X size={14}/></button>)}</div>
+          <div className="share-recipient-entry">
+            <div className="share-email-field">
+              <Search size={15} className="share-email-icon" aria-hidden="true" />
+              <input
+                id="share-address"
+                type="text" inputMode="email" disabled={busy}
+                autoComplete="off"
+                placeholder={cloud ? 'Cloud account email' : 'Search local accounts'}
+                value={address}
+                onFocus={() => setIsEmailDropdownOpen(!cloud)}
+                onChange={event => {
+                  setAddress(event.target.value);
+                  setHighlightedEmailIdx(-1);
+                  setError('');
+                  setIsEmailDropdownOpen(!cloud);
+                }}
+                onKeyDown={event => {
+                  if (event.key === 'Escape' && isEmailDropdownOpen) {
+                    event.preventDefault();
+                    setIsEmailDropdownOpen(false);
+                    return;
+                  }
+                  if (event.key === 'Enter' || event.key === ',') {
+                    event.preventDefault();
+                    addRecipient(isEmailDropdownOpen && highlightedEmailIdx >= 0
+                      ? emailSuggestions[highlightedEmailIdx] ?? address : address);
+                    return;
+                  }
+                  if (event.key === 'Tab') setIsEmailDropdownOpen(false);
+                  if (!isEmailDropdownOpen || !emailSuggestions.length) return;
+                  if (event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    setHighlightedEmailIdx(prev => (prev + 1) % emailSuggestions.length);
+                  } else if (event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    setHighlightedEmailIdx(prev => (prev <= 0 ? emailSuggestions.length - 1 : prev - 1));
+                  }
+                }}
+              />
+              {isSearchingEmails ? (
+                <span className="share-email-trailing" aria-label="Searching accounts">
+                  <Loader2 size={15} className="share-email-spin" />
+                </span>
+              ) : address ? (
+                <button
+                  type="button"
+                  className="share-email-trailing"
+                  aria-label="Clear email"
+                  onClick={() => {
+                    setAddress('');
+                    setError('');
+                    setIsEmailDropdownOpen(!cloud);
+                  }}
+                >
+                  <X size={15} />
+                </button>
+              ) : null}
+            </div>
+            <button className="add-recipient" disabled={busy || !address.trim()} onClick={() => addRecipient(address)}>Add</button>
+          </div>
+          {isEmailDropdownOpen && (
+            <div className="share-email-dropdown" role="listbox" aria-label="Matching accounts">
+              {isSearchingEmails ? (
+                <div className="share-email-status">
+                  <Loader2 size={14} className="share-email-spin" />
+                  <span>Searching accounts...</span>
+                </div>
+              ) : emailSuggestions.length > 0 ? (
+                emailSuggestions.map((email, idx) => (
+                  <button
+                    key={email}
+                    type="button"
+                    role="option"
+                    aria-selected={idx === highlightedEmailIdx}
+                    onClick={() => addRecipient(email)}
+                  >
+                    {email}
+                  </button>
+                ))
+              ) : (
+                <div className="share-email-status">
+                  <span>
+                    {address.trim()
+                      ? `No matching account found for "${address.trim()}"`
+                      : 'No other local accounts on this browser yet'}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <details><summary>Details to share <span>{included.length} of {fields.length}</span><ChevronDown size={16}/></summary>
+          <div className="share-fields">{fields.map(field => <label key={field}>
+            <input type="checkbox" checked={included.includes(field)} onChange={event => setIncluded(event.target.checked
+              ? [...included, field] : included.filter(key => key !== field))}/>{shareFields[field]}
+          </label>)}</div>
+        </details>
+        <button className="share-action" disabled={busy || !selected.length || !included.length}
+          onClick={() => save()}><Send size={15}/>{cloud ? 'Cloud · ' : ''}{selected.length ? 'Share (' + selected.length + ')' : 'Share transactions'}</button>
+
+          {error && <p role="alert">{error}</p>}
+          <div className="share-privacy"><ShieldCheck size={17}/><small>{cloud ? 'Read-only copies across devices.' : 'Read-only copies in this browser only.'} {!uid && 'Sign in to Sync for cloud sharing.'}</small></div>
+          </div>
+        </aside>
+      </div> : <div className="share-history">
+        {loading && <p role="status">Loading shares…</p>}
+        {loadError && <p role="alert">{loadError} <button onClick={() => refresh(n => n + 1)}>Retry</button></p>}
+        {!loading && !loadError && !shares.length && <div className="share-empty"><TabIcon size={26}/>
           <strong>{tab === 'Sent' ? 'Nothing shared yet' : 'Nothing received yet'}</strong>
           <p>{tab === 'Sent' ? 'You can revoke access here after sharing.' : 'Transactions shared with you will appear here.'}</p>
         </div>}
@@ -375,8 +495,9 @@ export default function Sharing({ db, transactions, onDismiss }: Props) {
           <Snapshot rows={item.rows}/>
           {tab === 'Sent' && <button disabled={busy} className="underline" onClick={() => save(item.shareId)}>Revoke access</button>}
         </section>)}
-      </>}
+
       {error && <p role="alert">{error}</p>}
+      </div>}
     </div>
-  </dialog>;
+  </section>;
 }

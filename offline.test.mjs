@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import Papa from 'papaparse';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { preview } from 'vite';
@@ -78,6 +80,21 @@ try {
     const json = path.endsWith('/token') ? session : path.endsWith('/user') || path.endsWith('/signup') ? user : {};
     await route.fulfill({ json });
   });
+  let outgoing, incomingShare, targets;
+  await context.route('https://*.supabase.co/rest/v1/rpc/send_transaction_share', route => {
+    const {addresses, entries} = route.request().postDataJSON();
+    targets = addresses;
+    outgoing = { id:'sent', sender_email:user.email, recipient_email:addresses[0], snapshot:entries, created_at:new Date().toISOString() };
+    return route.fulfill({status:204});
+  });
+  await context.route('https://*.supabase.co/rest/v1/transaction_shares**', route => {
+    const req = route.request();
+    const query = new URL(req.url()).searchParams;
+    if (req.method()==='DELETE') outgoing = undefined;
+    if (req.method()==='PATCH') incomingShare.seen = true;
+    const item = query.has('sender') ? outgoing : incomingShare;
+    return route.fulfill({json:item && !(query.has('seen') && item.seen) ? [item] : []});
+  });
   // Playwright matches the last registered route first.
   const first = await context.newPage();
   await first.goto(url);
@@ -143,6 +160,14 @@ try {
   await page.reload();
   await page.locator('.transaction-line').first().waitFor();
   await button('Share transactions').click();
+  assert.equal(new URL(page.url()).hash, '#sharing');
+  assert.equal(await page.locator('.transaction-line').count(),0);
+  const shareSearch = page.getByLabel('Search transactions',{exact:true});
+  await shareSearch.fill('nothing-matches');
+  await page.getByText(/No matching transactions/).waitFor();
+  await shareSearch.fill('123');
+  await page.locator('.share-picker .entry').waitFor();
+  await shareSearch.clear();
   await button('Received').click();
   await page.getByText('Nothing received yet').waitFor();
   await button('Sent').click();
@@ -155,7 +180,7 @@ try {
   await button('Deselect all').click();
   await page.locator('.share-picker input').first().check();
   if (process.env.TF_SHARE_PREVIEW) {
-    for (const [width, dark] of [[900, false], [360, true]]) {
+    for (const [width, dark] of [[1280, false], [900, false], [360, true]]) {
       await page.setViewportSize({width, height: 760});
       await page.evaluate(value => document.documentElement.classList.toggle('dark', value), dark);
       const panel = page.locator('.sharing');
@@ -167,7 +192,7 @@ try {
     await page.setViewportSize({width:1280, height:800});
   }
   await button('Share (1)').click();
-  await page.getByText('Please enter a valid email address.').waitFor();
+  await page.getByText('Enter a valid email for each recipient.').waitFor();
   await page.keyboard.press('Escape');
   await button('Log out').click();
   await login();
@@ -177,7 +202,29 @@ try {
     await button('Import or export transactions').click();
     const download = page.waitForEvent('download');
     await button('Export ' + type).click();
-    assert.equal(await (await download).failure(), null);
+    const exported = await download;
+    assert.equal(await exported.failure(), null);
+    if (type === 'CSV') {
+      const original = Papa.parse(await readFile(await exported.path(),'utf8'),{header:true}).data[0];
+      const openCsv = async amount => {
+        const buffer = Buffer.from(Papa.unparse([{...original,amount}]));
+        await page.locator('input[accept=".csv"]').setInputFiles({name:'review.csv',mimeType:'text/csv',buffer});
+        await page.locator('.csv-review .different').getByText('Changed').waitFor();
+      };
+      await openCsv(789);
+      await button('Use incoming CSV').click();
+      await button('Back').click();
+      await button('Keep saved').click();
+      await button('Done').click();
+      await page.locator('.transaction-line').filter({hasText:'123.00'}).waitFor();
+      for (const amount of [789,123]) {
+        await openCsv(amount);
+        await button('Use incoming CSV').click();
+        await button(/^Import 1 transaction/).click();
+        await page.locator('.transaction-line').filter({hasText:amount+'.00'}).waitFor();
+      }
+      console.log('CSV comparison, back, keep saved and apply incoming passed.');
+    }
   }
   console.log('Offline launch, setup, save, refresh, login and PDF/CSV downloads passed.');
   await button('Sync settings').click();
@@ -302,6 +349,36 @@ try {
   await page.locator('.transaction-line').nth(1).waitFor({ state: 'detached' });
   assert.equal(await page.locator('.transaction-line').count(), 1);
   await button('Close cloud account').click();
+  const modal = page.locator('.share-page');
+  await page.locator('.share-trigger').click();
+  await modal.getByRole('button',{name:'Cloud',exact:true}).click();
+  const recipient = modal.locator('#share-address');
+  await recipient.fill('recipient@example.org, extra@example.org');
+  await recipient.press('Enter');
+  await modal.getByRole('button',{name:'Remove extra@example.org'}).click();
+  await recipient.fill('RECIPIENT@example.org, second@example.org');
+  await modal.locator('.share-picker label').first().click();
+  await modal.locator('summary').click();
+  await modal.getByText('Remarks',{exact:true}).click();
+  await modal.locator('.share-action').click();
+  await modal.getByText('To recipient@example.org').waitFor();
+  assert.deepEqual(targets,['recipient@example.org','second@example.org']);
+  assert.equal(outgoing.snapshot.length,1);
+  assert.ok(!('remarks' in outgoing.snapshot[0]) && !('uuid' in outgoing.snapshot[0]));
+  incomingShare = {...outgoing, id:'received', sender_email:'sender@example.org', recipient_email:user.email};
+  await modal.getByText('Revoke access').click();
+  await modal.getByText('Nothing shared yet').waitFor();
+  assert.equal(outgoing,undefined);
+  await page.goBack();
+  await page.locator('.transaction-line').first().waitFor();
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await page.locator('.share-dot').waitFor();
+  await page.locator('.share-trigger').click();
+  await modal.getByText('From sender@example.org').waitFor();
+  await page.locator('.share-dot').waitFor({state:'detached'});
+  await modal.getByText('Back to transactions').click();
+  assert.equal(await page.locator('.transaction-line').count(),1);
+  console.log('Cloud share selection, revoke, inbox and badge passed.');
   await context.setOffline(true);
   await page.locator('.transaction-line').first().click();
   await button('Delete transaction').click();

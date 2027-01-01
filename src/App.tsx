@@ -1,3 +1,5 @@
+import { Direction, TransactionCells } from './TransactionCells';
+import { useShareBadge } from './cloudShares';
 import { pendingDevice, pairingCode, forgetDevice } from './pairing';
 import EmailCode, { codeLength } from './EmailCode';
 import { displayDate, displayTime } from './ledgerFormat';
@@ -14,7 +16,7 @@ import Sharing from './Sharing';
 import { Share2, Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, Clock3, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Banknote, Smartphone, Check, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, LogOut, Eye, EyeOff, FileText, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
 import { emailError, passwordError, hashPassword, verifyPassword, sessionDigest } from './auth';
 import PasswordStrength from './PasswordStrength';
-import Papa from 'papaparse';
+import ImportDialog from './ImportDialog';
 
 import { findAccount, forAccount, createAccount, sessionKey, type Account, type Transaction, type paymentModeType } from './storage';
 export type { Transaction, TransactionType, paymentModeType } from './storage';
@@ -232,12 +234,6 @@ const SummaryWidget: React.FC<SummaryWidgetProps> = ({ transactions }) => {
     </section>
   );
 };
-
-function Direction({debit}: {debit: boolean}) {
-  return <span className={debit ? 'direction paid' : 'direction received'}>
-    {debit ? <ArrowUpRight size={18}/> : <ArrowDownLeft size={18}/>}
-  </span>;
-}
 
 const TransactionForm: React.FC<TransactionFormProps> = ({ onAddTransaction, counterpartys, onDismiss }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -876,24 +872,13 @@ const TransactionList: React.FC<TransactionListProps> = ({ db, transactions, loa
         {ordered.slice(0, visibleCount).map((tx, index) => {
           const debit = tx.type === 'debit';
           const expanded = expandedId === tx.uuid;
-          const Method = tx.paymentMode === 'cash' ? Banknote : Smartphone;
           const type = debit ? 'Debit' : 'Credit';
-          const name = tx.counterparty || (debit ? 'Money paid' : 'Money received');
           return (
             <div key={tx.uuid || index} data-row={tx.uuid || index} className="ledger-item"
               ref={index === visibleCount - 1 ? lastTransactionElementRef : null}>
               <button type="button" className="entry transaction-line" aria-expanded={expanded}
                 onClick={() => setExpandedId(expanded ? null : tx.uuid)}>
-                <span className="identity">
-                  <Direction debit={debit}/>
-                  <span className="entry-copy">
-                    <strong>{name}</strong>
-                    <small className="row-note">{tx.remarks || (tx.refId ? 'Ref. ' + tx.refId : type)}</small>
-                  </span>
-                </span>
-                <span className="when">{displayDate(tx.date)}<small>{displayTime(tx.time)}</small></span>
-                <span className="mode capitalize">{tx.paymentMode ? <><Method size={15}/>{tx.paymentMode}</> : '—'}</span>
-                <strong className={debit ? 'paid' : 'received'}>{debit ? '−' : '+'}{formatCurrency(tx.amount)}</strong>
+                <TransactionCells tx={tx}/>
                 <ChevronDown className="disclosure" size={17}/>
               </button>
               {expanded && (
@@ -1310,8 +1295,21 @@ export default function App() {
 function Workspace({ onExit }: { onExit: () => void }) {
 
   const [allTransactions, setAllTransactions] = useState<Transaction[]>([]);
+  const [csvFile, setCsvFile] = useState<File>();
   const [backup, setBackup] = useState(false);
-  const [sharing, setSharing] = useState(false);
+  const [sharing, setSharing] = useState(location.hash === '#sharing');
+  useEffect(() => {
+    const navigate = () => setSharing(location.hash === '#sharing');
+    window.addEventListener('hashchange', navigate);
+    return () => window.removeEventListener('hashchange', navigate);
+  }, []);
+  function closeSharing() {
+    if (history.state?.fromLedger) history.back();
+    else {
+      history.replaceState(null, '', location.pathname + location.search);
+      setSharing(false);
+    }
+  }
   const [adding, setAdding] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isDarkMode, setIsDarkMode] = useState(false);
@@ -1326,6 +1324,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
 
   // Authentication State
   const [account, setAccount] = useState<Account>();
+  const badge = useShareBadge(account);
   const [cloudNotice, setCloudNotice] = useState('');
   const [unified, setUnified] = useState(false);
   const db = useMemo(() => account && forAccount(account), [account]);
@@ -1532,7 +1531,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
     const csvRows = [
       headers.join(','), // the header row as a string
       ...transactions.map((tx) =>
-        headers.map((header) => `"${tx[header] ?? ''}"`).join(',')
+        headers.map((header) => `"${String(tx[header] ?? '').replaceAll('"', '""')}"`).join(',')
       ),
     ];
 
@@ -1546,63 +1545,6 @@ function Workspace({ onExit }: { onExit: () => void }) {
     a.click();
 
     URL.revokeObjectURL(url);
-  };
-
-  const handleImportCSV = (file: File) => {
-    if (!db) return;
-    const reader = new FileReader();
-
-    reader.onload = async (event: ProgressEvent<FileReader>) => {
-      const csv = event.target?.result as string;
-
-      Papa.parse(csv, {
-        header: true,
-        skipEmptyLines: true,
-        complete: async (results) => {
-          const batch: Transaction[] = [];
-          for (const row of results.data as Record<string, string>[]) {
-            const {
-              uuid,
-              date,
-              time,
-              type,
-              paymentMode,
-              amount,
-              counterparty,
-              remarks,
-              refId = '',
-            } = row;
-
-            if (uuid && date && time && type && amount) {
-              const tx = {
-                uuid,
-                date,
-                time,
-                type: type.toLowerCase() as 'credit' | 'debit',
-                paymentMode: (paymentMode || '').toLowerCase() as paymentModeType,
-                amount: parseFloat(amount),
-                counterparty: counterparty || '',
-                remarks: remarks || '',
-                refId,
-              };
-
-              batch.push(tx);
-            }
-          }
-
-          try {
-            await db.importTransactions(batch);
-            window.dispatchEvent(new Event('ledger-change'));
-          } catch {
-            alert("Import failed. No transactions were changed.");
-            return;
-          }
-          await fetchData();
-        },
-      });
-    };
-
-    reader.readAsText(file);
   };
 
   const handleExportPDF = async () => {
@@ -1643,7 +1585,11 @@ function Workspace({ onExit }: { onExit: () => void }) {
             <div className="flex items-center space-x-2">
               <CloudAccount signIn={handleLogout} account={account} unified={unified} onSync={fetchData} onConnected={() => setCloudNotice('')}/>
               <Tooltip text="Share transactions">
-                <button aria-label="Share transactions" aria-haspopup="dialog" onClick={() => setSharing(true)}><Share2 size={17}/></button>
+                <button className="share-trigger" aria-label="Share transactions" aria-pressed={sharing} onClick={() => {
+                  if (sharing) return closeSharing();
+                  history.pushState({fromLedger:true}, '', '#sharing');
+                  setSharing(true);
+                }}><Share2 size={17}/>{badge.unread && <span className="share-dot" title="New cloud shares"/>}</button>
               </Tooltip>
               <Tooltip text={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}>
                 <button
@@ -1671,6 +1617,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
       </div>}
 
       <main className="max-w-6xl mx-auto px-3 sm:px-8 py-3 sm:py-5 space-y-3 sm:space-y-4">
+        {sharing ? <Sharing key={badge.uid} owner={account} {...badge} transactions={transactions} db={db} onDismiss={closeSharing}/> : <>
         <div className="page-title">
           <h2>Transactions</h2>
           <button aria-haspopup="dialog" onClick={() => setAdding(true)}>
@@ -1690,7 +1637,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
             resultCount={transactions.length}
             onBackup={() => setBackup(true)}
             onExportCSV={handleExportCSV}
-            onImportCSV={handleImportCSV}
+            onImportCSV={setCsvFile}
             onExportPDF={handleExportPDF}
           />
           <TransactionList
@@ -1701,12 +1648,13 @@ function Workspace({ onExit }: { onExit: () => void }) {
           />
         </section>
         {backup && <BackupDialog email={account.email} db={db} onClose={() => setBackup(false)} onRestore={fetchData}/>}
-        {sharing && <Sharing transactions={transactions} db={db} onDismiss={() => setSharing(false)}/>}
+        {csvFile && <ImportDialog db={db} file={csvFile} close={() => setCsvFile(undefined)} reload={fetchData}/>}
         {adding && (
           <TransactionForm onAddTransaction={handleAddTransaction} counterpartys={uniqueUsers}
             onDismiss={() => setAdding(false)} />
         )}
 
+        </>}
       </main>
     </div>
   );
