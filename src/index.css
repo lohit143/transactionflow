@@ -667,6 +667,8 @@ body:has(.new-dialog[open]) { overflow: hidden; }
   .flow.auth-screen { padding: 14px 16px 0; }
   .auth-layout { padding-block: 20px clamp(72px, 30vw, 165px); }
 }
+.step-slide { position: relative; overflow: clip; }
+.step-slide > [data-leaving] { position: absolute; inset: 0 0 auto; pointer-events: none; }
 .auth-panel form {
   padding: clamp(18px, 6vw, 30px);
   display: grid;

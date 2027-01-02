@@ -19,6 +19,7 @@ import BackupDialog from './BackupDialog';
 import Sharing from './Sharing';
 import { useShareScreen } from './useShareScreen';
 import Rolling from './Rolling';
+import StepSlide from './StepSlide';
 import { useRowMotion } from './useRowMotion';
 import { Share2, Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, Eye, EyeOff, FileText } from 'lucide-react';
 import { emailError, passwordError, hashPassword, verifyPassword, sessionDigest } from './auth';
@@ -543,6 +544,8 @@ let verification: Promise<EmailCheck> | undefined;
 let linkConsumed = false;
 const emailLink = typeof redirect === 'object' && redirect.kind === 'email' ? redirect : null;
 
+const stepOrder = { email: 0, checking: 1, sent: 2, pair: 3, approved: 4, create: 5, login: 5 };
+
 function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: LoginScreenProps) {
   const [error, setError] = useState('');
   const [device, setDevice] = useState(() => emailLink ? undefined : pendingDevice());
@@ -750,6 +753,7 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
       </div>
       <div className="auth-layout">
         <section className="auth-panel" aria-labelledby="auth-title">
+        <StepSlide step={step} order={stepOrder[step]}>
         <form key={step} noValidate onSubmit={submit} onChange={event => {
           setError('');
           const name = (event.target as HTMLInputElement).name;
@@ -837,6 +841,7 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
             </button>
           )}
         </form>
+        </StepSlide>
         <div className="auth-storage"><HardDrive size={16}/>Transactions stay on this device until you sync.</div>
         </section>
       </div>
