@@ -21,7 +21,7 @@ export function personalCopy(e:Omit<Entry,'author_id'|'revision'>,group:boolean,
    time:e.occurred_time||'00:00', // personal records require a time
    amount:personalAmount(e,group,uid)/100,type:e.kind==='income'?'credit':'debit',
    paymentMode:e.payment_mode??'',counterparty:e.counterparty??'',
-   remarks:e.note||(e.category==='Other'?'':e.category),refId:e.reference_id||undefined
+   remarks:e.note,category:e.category,refId:e.reference_id||undefined
  }
 }
 // A group expense costs each person only their own share.

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Download } from 'lucide-react'
+import { Download, Pencil, Trash2 } from 'lucide-react'
 import { byMonth, exportReport, settlement, type Budget, type Payment } from './spaceFinance'
 import { money, paise, today, type Entry, type Person } from './spaceLedger'
 
@@ -70,10 +70,11 @@ export function Settlement({uid,people,entries,payments,person,disabled,viewer,r
  </div>
 }
 
-type ReportProps=Shared & {group:boolean; manager:boolean;budgets:Budget[]; save:(date:string,amount:number)=>void}
+type ReportProps=Shared & {group:boolean; manager:boolean;budgets:Budget[]; save:(date:string,amount:number)=>Promise<string|undefined>}
 export function Reports({group,manager,entries,budgets,disabled,save,person}:ReportProps){
  const [month,setMonth]=useState(today().slice(0,7))
  const [amount,setAmount]=useState('')
+ const [changing,setChanging]=useState(false)
  const period=month+'-01'
  const limit=budgets.find(b=>b.period===period)?.amount_paise??0
  const selected=entries.filter(e=>e.occurred_on.startsWith(month))
@@ -96,16 +97,23 @@ export function Reports({group,manager,entries,budgets,disabled,save,person}:Rep
  }
  return <div className="sb-columns">
   <div className="sb-card"><div className="sb-between"><h3>Monthly budget</h3>
-   <input aria-label="Report month" type="month" value={month} onChange={e=>{if(e.target.value){setMonth(e.target.value);setAmount('')}}}/></div>
+   <input aria-label="Report month" type="month" value={month} onChange={e=>{if(e.target.value){setMonth(e.target.value);setAmount('');setChanging(false)}}}/></div>
    <div className="budget-meter">
-     <strong>{money(spent)}</strong> spent {limit>0?'of '+money(limit):''}
+     <div className="budget-head"><p><strong>{money(spent)}</strong> spent {limit>0?'of '+money(limit):''}</p>
+      {manager && limit>0 && !changing && <div className="sb-tools">
+       <button type="button" aria-label="Update budget" title="Update budget" disabled={disabled} onClick={()=>{setAmount(String(limit/100));setChanging(true)}}><Pencil size={16}/></button>
+       <button type="button" aria-label="Delete budget" title="Delete budget" className="negative" disabled={disabled} onClick={()=>confirm('Delete the budget for this month?')&&save(period,0)}><Trash2 size={16}/></button>
+      </div>}</div>
      {limit>0 && <><progress aria-label="Budget used" max={limit} value={spent}/>
        <p className={spent>limit?'negative':'positive'}>{money(Math.abs(limit-spent))} {spent>limit?'over budget':'remaining'} · {Math.round(spent/limit*100)}% used</p></>}
    </div>
-   {manager && <form onSubmit={e=>{e.preventDefault();if(paise(amount))save(period,paise(amount))}}>
-     <div className="budget-form"><label>Budget (₹)<input value={amount} placeholder="Monthly spending limit" inputMode="decimal" onChange={e=>setAmount(e.target.value)}/></label>
-       <button disabled={disabled||!paise(amount)} className="sb-primary">Save</button></div>
-     {!!limit && <button className="budget-remove" disabled={disabled} type="button" onClick={()=>confirm('Remove this month’s budget?')&&save(period,0)}>Remove budget</button>}
+   {manager && (!limit||changing) && <form className="budget-form" onSubmit={async e=>{
+     e.preventDefault()
+     if(paise(amount)&&!await save(period,paise(amount))){setAmount('');setChanging(false)}
+   }}>
+     <label>Budget (₹)<input value={amount} autoFocus={changing} placeholder="Monthly spending limit" inputMode="decimal" onChange={e=>setAmount(e.target.value)}/></label>
+     {changing && <button type="button" disabled={disabled} onClick={()=>{setAmount('');setChanging(false)}}>Cancel</button>}
+     <button disabled={disabled||!paise(amount)} className="sb-primary">{changing?'Update':'Save'}</button>
    </form>}
    <h3>Where it went</h3>
    {!spent && <p>No expenses this month.</p>}

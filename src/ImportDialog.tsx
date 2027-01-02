@@ -61,7 +61,7 @@ export default function ImportDialog({file,db,close,reload}: Props) {
             <tbody>{(['uuid',...columns] as const).map(key => {
               const a = value(conflict.current.row,key), b = value(conflict.incoming.row,key)
               return <tr key={key} className={a !== b ? 'different' : ''}>
-                <th scope="row">{key === 'uuid' ? 'ID' : shareFields[key]}{a !== b && <small>Changed</small>}</th>
+                <th scope="row">{key === 'uuid' ? 'ID' : key === 'category' ? 'Category' : shareFields[key]}{a !== b && <small>Changed</small>}</th>
                 <td>{a || '—'}</td><td>{b || '—'}</td>
               </tr>
             })}</tbody></table>

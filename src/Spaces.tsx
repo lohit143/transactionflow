@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, House, Layers3, LockKeyhole, Plus, Search, ShieldCheck, Users, X } from 'lucide-react'
 import SpaceArt from './SpaceArt'
 import { shareClient } from './cloudShares'
@@ -14,6 +14,8 @@ type Space = {
   owner_id: string
   space_members: {role: string}[]
 }
+
+const phone=()=>matchMedia('(max-width:640px)').matches
 
 export default function Spaces(props: Props) {
   const currentSpace=props.current
@@ -53,18 +55,32 @@ export default function Spaces(props: Props) {
       document.removeEventListener('focusin',dismiss)
     }
   },[open])
-  const close=()=>{setOpen(false);trigger.current?.focus()}
+  const [leaving,setLeaving]=useState(false)
+  const timer=useRef(0)
+  const [visit,setVisit]=useState(0)
+  useEffect(()=>()=>clearTimeout(timer.current),[])
+  const close=()=>{
+    trigger.current?.focus()
+    if(!phone()||matchMedia('(prefers-reduced-motion:reduce)').matches)return setOpen(false)
+    // Let the sheet slide away before it is removed.
+    setLeaving(true)
+    clearTimeout(timer.current)
+    timer.current=window.setTimeout(()=>{setOpen(false);setLeaving(false)},240)
+  }
   const label=props.currentName || 'Personal'
   return <div ref={root} className="space-switch" onKeyDown={e=>{
     if(open && e.key==='Escape' && !e.defaultPrevented){e.preventDefault();close()}
   }}>
     <button ref={trigger} type="button" className="space-trigger" title={label}
       aria-label={'Spaces, '+label} aria-controls={open?'space-directory':undefined}
-      aria-expanded={open} onClick={()=>{setOpen(!open);setAlert(false)}}>
+      aria-expanded={open} onClick={()=>{
+        // A tap while the sheet is sliding away opens it again with a fresh list.
+        clearTimeout(timer.current);setVisit(n=>n+1);setLeaving(false);setOpen(leaving||!open);setAlert(false)
+      }}>
       <Layers3 size={13}/><span className="sp-name">{label}</span><ChevronDown size={14}/>
       {alert && <span className="space-dot" title="Space updates"/>}
     </button>
-    {open && <><div className="space-backdrop" onClick={close}/><Directory {...props} close={close}/></>}
+    {open && <div className={leaving?'space-layer leaving':'space-layer'}><div className="space-backdrop" onClick={close}/><Directory key={visit} {...props} close={close}/></div>}
   </div>
 }
 
@@ -81,8 +97,10 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
     } catch { setError('Could not respond. Refresh your invitations.'); setBusy(false) }
   }
   const ref = useRef<HTMLDivElement>(null)
-  // Phones show the directory as a modal. Wider screens keep the dropdown.
-  const [modal]=useState(()=>matchMedia('(max-width:640px)').matches)
+  const listPane=useRef<HTMLDivElement>(null)
+  const createPane=useRef<HTMLDivElement>(null)
+  // Phones show the directory as a bottom sheet. Wider screens keep the dropdown.
+  const [modal]=useState(phone)
   const [items, setItems] = useState<Space[]>([])
   const [kind, setKind] = useState<Space['kind']>('family')
   const [name, setName] = useState('')
@@ -109,9 +127,19 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
       window.removeEventListener('offline',update)
     }
   },[creating])
+  // The sheet follows the height of the pane on show while the panes slide past each other.
+  useLayoutEffect(()=>{
+    const pane=(creating?createPane:listPane).current
+    if(!modal||!pane)return
+    const fit=()=>{if(ref.current)ref.current.style.height=pane.offsetHeight+'px'}
+    fit()
+    const observer=new ResizeObserver(fit)
+    observer.observe(pane)
+    return ()=>observer.disconnect()
+  },[creating,modal])
   useEffect(()=>{
-    if(creating)ref.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus()
-    else if(wasCreating.current)start.current?.focus()
+    if(creating)ref.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({preventScroll:true})
+    else if(wasCreating.current)start.current?.focus({preventScroll:true})
     // Focusing the search field on a phone would open the keyboard over the list.
     else if(modal)ref.current?.focus()
     else ref.current?.querySelector('input')?.focus()
@@ -175,11 +203,11 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
   const canCreate=uid && online && !error
   const status=busy?'Loading spaces…':notice
   const personal='personal'.includes(query.trim().toLowerCase())
-  return <div ref={ref} id="space-directory" className={'space-panel '+(creating?'sp-create':'sp-list')}
+  return <div ref={ref} id="space-directory" className={creating?'space-panel creating':'space-panel'}
     tabIndex={-1} role={modal?'dialog':undefined} aria-modal={modal||undefined} aria-label={modal?'Spaces':undefined}
     onKeyDown={e=>{
       if(modal && e.key==='Tab'){
-        const stops=[...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled)')]
+        const stops=[...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled)')].filter(el=>!el.closest('[inert]'))
         const edge=e.shiftKey?stops[0]:stops[stops.length-1]
         if(document.activeElement===edge || document.activeElement===e.currentTarget && e.shiftKey){
           e.preventDefault();(e.shiftKey?stops[stops.length-1]:stops[0])?.focus()
@@ -187,42 +215,7 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
       }
       if(creating && e.key==='Escape'){e.preventDefault();if(!busy)back()}
     }}>
-    {creating && <div className="sp-banner">
-      <SpaceArt type={kind}/>
-      <button className="sp-close" aria-label="Close spaces" onClick={close}><X size={18}/></button>
-      <button className="sp-back" type="button" disabled={busy} onClick={back}>
-        <ArrowLeft size={15}/>Your spaces</button>
-      <h2>Create a space</h2>
-    </div>}
-    {creating ? <form onSubmit={e=>{e.preventDefault();if(online)void create()}}>
-      <div className="sp-body">
-        <fieldset disabled={busy}>
-          <legend>What will you track?</legend>
-          <div className="sp-choice">
-            {(['family','group'] as const).map(type=>
-              <button className={type} key={type} type="button" aria-pressed={kind===type} onClick={()=>setKind(type)}>
-                <span className="sp-icon">{type==='family'?<House/>:<Users/>}</span>
-                <span className="sp-tick">{kind===type && <Check size={13} strokeWidth={3}/>}</span>
-                <strong>{type==='family'?'Family':'Group'}</strong>
-                <small>{type==='family'?'Track household income, bills and savings.':'Split expenses and settle up with friends.'}</small>
-              </button>)}
-          </div>
-          <div className="sp-heading"><label htmlFor="sp-name">Space name</label><small>{name.length}/60</small></div>
-          <input id="sp-name" ref={input} required maxLength={60} value={name} autoComplete="off"
-            onChange={e=>setName(e.target.value)} placeholder={family?'e.g. Dhara family':'e.g. Darjeeling trip'}/>
-          <div className="sp-examples">{!name.trim() ? (family?['Our home','Family budget']:['Weekend trip','Flatmates']).map(v=>
-            <button key={v} type="button" onClick={()=>{setName(v);input.current?.focus()}}>{v}</button>) :
-            <small role="status">{duplicate?'You already have a space with this name.':'You can invite people from Members after setup.'}</small>}</div>
-        </fieldset>
-        <div className="sp-info"><ShieldCheck size={18}/> <span>Only invited members can join. Your personal transactions stay private.</span></div>
-        {!online && <p role="status">Reconnect to create this space. Your draft is still here.</p>}
-        {error && <p role="alert">{error}</p>}
-      </div>
-      <div className="sp-foot">
-        <button type="button" disabled={busy} onClick={back}>Cancel</button>
-        <button className="space-primary" disabled={!name.trim()||busy||!online}>{busy?'Creating…':'Create space'}<ArrowRight size={17}/></button>
-      </div>
-    </form> : <>
+    <div ref={listPane} className="sp-pane sp-list" inert={creating} aria-hidden={creating||undefined}>
       <div className="sp-title"><h2>Spaces</h2><button aria-label="Close spaces" onClick={close}><X size={18}/></button></div>
       <div className="sp-search"><Search size={15}/>
         <input type="search" aria-label="Find a space" placeholder="Search spaces" value={query}
@@ -260,6 +253,44 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
         <button onClick={()=>setReload(n=>n+1)}>Try again</button> :
         <small>{uid?'You can create a space once you reconnect.':'Sign in to Sync to create or join a shared space.'}</small>}
       </div>
-    </>}
+    </div>
+    <div ref={createPane} className="sp-pane sp-create" inert={!creating} aria-hidden={!creating||undefined}>
+    <div className="sp-banner">
+      <SpaceArt type={kind}/>
+      <button className="sp-close" aria-label="Close spaces" onClick={close}><X size={18}/></button>
+      <button className="sp-back" type="button" disabled={busy} onClick={back}>
+        <ArrowLeft size={15}/>Your spaces</button>
+      <h2>Create a space</h2>
+    </div>
+    <form onSubmit={e=>{e.preventDefault();if(online)void create()}}>
+      <div className="sp-body">
+        <fieldset disabled={busy}>
+          <legend>What will you track?</legend>
+          <div className="sp-choice">
+            {(['family','group'] as const).map(type=>
+              <button className={type} key={type} type="button" aria-pressed={kind===type} onClick={()=>setKind(type)}>
+                <span className="sp-icon">{type==='family'?<House/>:<Users/>}</span>
+                <span className="sp-tick">{kind===type && <Check size={13} strokeWidth={3}/>}</span>
+                <strong>{type==='family'?'Family':'Group'}</strong>
+                <small>{type==='family'?'Track household income, bills and savings.':'Split expenses and settle up with friends.'}</small>
+              </button>)}
+          </div>
+          <div className="sp-heading"><label htmlFor="sp-name">Space name</label><small>{name.length}/60</small></div>
+          <input id="sp-name" ref={input} required maxLength={60} value={name} autoComplete="off"
+            onChange={e=>setName(e.target.value)} placeholder={family?'e.g. Dhara family':'e.g. Darjeeling trip'}/>
+          <div className="sp-examples">{!name.trim() ? (family?['Our home','Family budget']:['Weekend trip','Flatmates']).map(v=>
+            <button key={v} type="button" onClick={()=>{setName(v);input.current?.focus()}}>{v}</button>) :
+            <small role="status">{duplicate?'You already have a space with this name.':'You can invite people from Members after setup.'}</small>}</div>
+        </fieldset>
+        <div className="sp-info"><ShieldCheck size={18}/> <span>Only invited members can join. Your personal transactions stay private.</span></div>
+        {!online && <p role="status">Reconnect to create this space. Your draft is still here.</p>}
+        {error && <p role="alert">{error}</p>}
+      </div>
+      <div className="sp-foot">
+        <button type="button" disabled={busy} onClick={back}>Cancel</button>
+        <button className="space-primary" disabled={!name.trim()||busy||!online}>{busy?'Creating…':'Create space'}<ArrowRight size={17}/></button>
+      </div>
+    </form>
+    </div>
   </div>
 }

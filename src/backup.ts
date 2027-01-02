@@ -13,13 +13,13 @@ async function derive(password: string, salt: Uint8Array<ArrayBuffer>) {
 
 // Rebuild from a fixed field list on both boundaries. No local/session/sync metadata.
 function clean(row: Transaction): Transaction {
-  const { uuid, date, time, type, amount, paymentMode, counterparty, remarks, refId = '' } = row
-  if (![uuid, date, time, type, paymentMode, counterparty, remarks, refId].every(v => typeof v === 'string') ||
+  const { uuid, date, time, type, amount, paymentMode, counterparty, remarks, refId = '', category = '' } = row
+  if (![uuid, date, time, type, paymentMode, counterparty, remarks, refId, category].every(v => typeof v === 'string') ||
       !uuid.trim() || !['credit', 'debit'].includes(type) || !['', 'online', 'cash'].includes(paymentMode) ||
       !Number.isFinite(amount) || amount <= 0 ||
       !/^\d{4}-\d{2}-\d{2}$/.test(date) || new Date(date).toISOString().slice(0, 10) !== date ||
       !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time)) throw new Error('Invalid transaction')
-  return { uuid, date, time, type, amount, paymentMode, counterparty, remarks, refId }
+  return { uuid, date, time, type, amount, paymentMode, counterparty, remarks, refId, category }
 }
 
 function validate(rows: Transaction[]) {

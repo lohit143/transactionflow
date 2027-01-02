@@ -20,7 +20,7 @@ export function TransactionCells({tx}: {tx: Transaction}) {
       <Direction debit={debit}/>
       <span className="entry-copy">
         <strong>{name}</strong>
-        <small className="row-note">{tx.remarks || (tx.refId ? 'Ref. ' + tx.refId : type)}</small>
+        <small className="row-note">{tx.remarks || tx.category || (tx.refId ? 'Ref. ' + tx.refId : type)}</small>
       </span>
     </span>
     <span className="when">{displayDate(tx.date)}<small>{displayTime(tx.time)}</small></span>

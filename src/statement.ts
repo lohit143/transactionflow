@@ -142,7 +142,8 @@ export function exportStatement(
     const names = wrap(tx.counterparty || '-', 116);
     const refs = tx.refId ? wrap('Ref: ' + tx.refId, 116) : [];
     const identity = [...names, ...refs];
-    const remarks = wrap(tx.remarks || '-', 106);
+    const notes = wrap(tx.remarks || (tx.category ? '' : '-'), 106).filter(Boolean);
+    const remarks = [...notes, ...(tx.category ? wrap('Category: ' + tx.category, 106) : [])];
     const count = Math.max(2, identity.length, remarks.length);
     const incoming = tx.type === 'credit';
     const color = incoming ? green : red;
@@ -164,7 +165,7 @@ export function exportStatement(
       for (let i = 0; i < lines; i++) {
         const n = offset + i;
         if (identity[n]) lineText(identity[n], 131, baseline + i * 15, 116, n >= names.length);
-        if (remarks[n]) lineText(remarks[n], 261, baseline + i * 15, 106);
+        if (remarks[n]) lineText(remarks[n], 261, baseline + i * 15, 106, n >= notes.length);
       }
       y += 18 + lines * 15;
       rule(y);

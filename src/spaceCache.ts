@@ -2,7 +2,8 @@ import type { Entry,Person } from './spaceLedger'
 import type { Budget,Payment } from './spaceFinance'
 import type { shareClient } from './cloudShares'
 
-export type Board={name:string;group:boolean;role:string;people:Person[];pending:Person[];entries:Entry[];payments:Payment[];budgets:Budget[]}
+export type Invite=Person&{approved?:boolean;inviter?:string}
+export type Board={name:string;group:boolean;role:string;people:Person[];pending:Invite[];entries:Entry[];payments:Payment[];budgets:Budget[]}
 export type Client=Awaited<ReturnType<typeof shareClient>>
 type Draft=Omit<Entry,'author_id'|'revision'>
 export type Queued={scope:string;sid:string;draft:Draft}
@@ -65,7 +66,7 @@ export async function loadBoard(client:Client,sid:string,uid:string):Promise<Boa
  const people:Person[]=(await client.rpc('space_people',{sid}).throwOnError()).data
  const role=people.find(p=>p.id===uid)?.role
  if(!role) throw Error('Access lost')
- const pending:Person[]=['owner','admin'].includes(role)?(await client.rpc('space_pending',{sid}).throwOnError()).data:[]
+ const pending:Invite[]=role!=='viewer'?(await client.rpc('space_pending',{sid}).throwOnError()).data:[]
  async function pages<T>(table:string,order:string){
    const rows:T[]=[]
    for(;;){

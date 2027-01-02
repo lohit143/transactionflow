@@ -11,6 +11,7 @@ export interface Transaction {
   counterparty: string;
   remarks: string;
   refId?: string;
+  category?: string; // missing on entries saved before categories existed
 }
 
 export interface ConfigItem {

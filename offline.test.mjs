@@ -53,6 +53,8 @@ try {
     writes++;
     const body = req.postDataJSON();
     assert.ok(!('localMeta' in body || 'localAccountId' in body || 'user_id' in body));
+    // This mock has no category column, like a database that has not been migrated yet.
+    assert.ok(!('category' in body));
     if (req.method() === 'POST') {
       assert.ok(!cloudRows.has(body.uuid), 'duplicate insert');
       const row = { ...body, user_id: user.id, version: 1, deleted_at: null };
@@ -195,6 +197,7 @@ try {
   await button('Share (1)').click();
   await page.getByText('Enter a valid email for each recipient.').waitFor();
   await page.keyboard.press('Escape');
+  await button('Account menu').click();
   await button('Log out').click();
   await login();
   await button('Sign in').click();
@@ -493,6 +496,7 @@ try {
   await button('Sign in to cloud').click();
   await page.getByText(user.email, {exact:true}).waitFor();
   await button('Close cloud account').click();
+  await button('Account menu').click();
   await button('Log out').click();
   await page.locator('#email').waitFor();
   assert.equal(await page.evaluate(() => sessionStorage.getItem('transactionFlow.cloud')), null);
@@ -558,6 +562,7 @@ try {
   const limits = [];
   await context.route('https://*.supabase.co/rest/v1/space_budgets**',route=>route.fulfill({json:limits}));
   const receipts=[];
+  const suggested=[{id:'i1',email:'friend@example.org',role:'member',approved:false,inviter:'guest@example.org'}];
   await context.route('https://*.supabase.co/rest/v1/space_payments**',route=>route.fulfill({json:receipts}));
   await context.route('https://*.supabase.co/rest/v1/rpc/space_*', route=>{
     if(route.request().url().endsWith('space_payment')){
@@ -568,10 +573,22 @@ try {
     }
     if(route.request().url().endsWith('space_budget')){
       const {month_start,amount}=route.request().postDataJSON();
-      limits.push({period:month_start,amount_paise:amount});
+      limits.splice(0,limits.length,...limits.filter(b=>b.period!==month_start),...(amount?[{period:month_start,amount_paise:amount}]:[]));
       return route.fulfill({status:204,body:''});
     }
     const people=[{id:'new-user',email:profile,role:'owner'},{id:'guest',email:'guest@example.org',role:'member'}];
+    if(route.request().url().endsWith('space_manage')){
+      const {op,target}=route.request().postDataJSON();
+      if(op==='delete'){
+        assert.equal(target,'Our home');
+        spaces.splice(spaces.findIndex(s=>s.name===target),1);
+        return route.fulfill({status:204,body:''});
+      }
+      assert.equal(op,'approve');
+      suggested.find(i=>i.id===target).approved=true;
+      return route.fulfill({status:204,body:''});
+    }
+    if(route.request().url().endsWith('space_pending'))return route.fulfill({json:suggested});
     return route.fulfill({json:route.request().url().endsWith('space_people')?people:[]});
   });
   await context.route('https://*.supabase.co/rest/v1/space_transactions**',route=>{
@@ -590,6 +607,7 @@ try {
       return route.fulfill({status:201,body:''});
     }
     const sid=new URL(route.request().url()).searchParams.get('id');
+    if(route.request().method()==='PATCH')Object.assign(spaces.find(s=>'eq.'+s.id===sid),route.request().postDataJSON());
     return route.fulfill({json:sid?spaces.find(s=>'eq.'+s.id===sid):spaces});
   });
   await button('Spaces, Personal').click();
@@ -598,7 +616,7 @@ try {
   // Phones get a modal that keeps focus inside and closes from the backdrop.
   const spaceModal=page.getByRole('dialog',{name:'Spaces'});
   await spaceModal.waitFor();
-  await page.locator('.sp-foot button:enabled').waitFor();
+  await page.locator('.sp-list .sp-foot button:enabled').waitFor();
   await page.keyboard.press('Shift+Tab');
   assert.ok(await spaceModal.evaluate(el=>el.contains(document.activeElement)));
   await page.keyboard.press('Tab');
@@ -653,7 +671,7 @@ try {
   assert.equal(await page.getByRole('button',{name:/sync/i}).count(),0);
   assert.equal(await page.getByLabel(/auto sync/i).count(),0);
   console.log('Private space broadcasts, receipt confirmation and automatic settlement update passed.');
-  await button('Overview').click();
+  await button('Back to overview').click();
   // Spaces are online only. Losing the connection mid-update explains why instead of failing.
   const offlineCard=page.getByRole('status').filter({hasText:'You’re offline'});
   const taxi=page.locator('summary.sb-line').filter({hasText:'Taxi'});
@@ -716,8 +734,13 @@ try {
   await taxi.waitFor();
   console.log('Online-only spaces, offline message, kept form and queued upload passed.');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  await button('Members (2)').click();
+  await button('Add or view members, 1 waiting for approval').click();
+  await page.getByText('2 members').waitFor();
   await page.getByLabel('Account email').waitFor();
+  await page.getByText('Suggested by guest@example.org').waitFor();
+  await button('Approve friend@example.org').click();
+  await page.getByText('Waiting for your approval').waitFor({state:'detached'});
+  await page.getByText('Invited · member').waitFor();
   await openPersonal();
   spaces.push({id:'home',kind:'family',name:'Home',owner_id:'new-user',space_members:[]});
   await button('Spaces, Personal').click();
@@ -762,6 +785,7 @@ try {
   await page.getByText('In Personal',{exact:true}).nth(1).waitFor();
   assert.equal(await button('Add to Personal').count(),0);
   assert.equal((await personalCopies([food.id]))[0].amount,250.25);
+  assert.equal((await personalCopies([food.id]))[0].category,'Food');
   console.log('Personal copy from the dialog and from the list passed.');
   assert.equal(await page.locator('.sb').getByText('Taxi').count(),0);
   assert.equal(await page.locator('.sb progress').getAttribute('value'),'25025');
@@ -769,14 +793,44 @@ try {
   await page.locator('.sb-summary').getByText('₹749.75').waitFor();
   assert.equal(await page.locator('header .space-trigger').innerText(),'Home');
   console.log('Refresh kept the open space.');
+  // The account menu holds the login details, theme and logout.
+  await button('Account menu').click();
+  await page.locator('.profile-panel').getByText(profile).waitFor();
+  const wasDark=await page.evaluate(()=>document.documentElement.classList.contains('dark'));
+  await page.getByRole('switch',{name:'Dark mode'}).click();
+  await page.waitForFunction(was=>document.documentElement.classList.contains('dark')!==was,wasDark);
+  await page.getByRole('switch',{name:'Dark mode'}).click();
+  await page.keyboard.press('Escape');
+  await page.locator('.profile-panel').waitFor({state:'detached'});
   await button('Reports').click();
   await page.getByLabel('Budget (₹)').fill('500');
   await page.getByRole('button',{name:'Save',exact:true}).click();
   await page.getByText(/₹249.75 remaining/).waitFor();
+  // Once a budget exists, its input gives way to update and delete buttons.
+  await page.getByLabel('Budget (₹)').waitFor({state:'detached'});
+  await button('Update budget').click();
+  assert.equal(await page.getByLabel('Budget (₹)').inputValue(),'500');
+  await page.getByLabel('Budget (₹)').fill('600');
+  await page.getByRole('button',{name:'Update',exact:true}).click();
+  await page.getByText(/₹349.75 remaining/).waitFor();
+  page.once('dialog',d=>d.accept());
+  await button('Delete budget').click();
+  await page.getByLabel('Budget (₹)').waitFor();
+  assert.equal(await button('Update budget').count(),0);
   const report=page.waitForEvent('download');
   await button('Export CSV').click();
   assert.match((await report).suggestedFilename(),/^report-.*csv$/);
-  await openPersonal();
+  await button('Edit space').click();
+  await page.getByLabel('Space name').fill('Our home');
+  await page.getByRole('button',{name:'Save',exact:true}).last().click();
+  await page.locator('.sb-identity').getByText('Our home').waitFor();
+  await page.locator('.space-dialog').waitFor({state:'detached'});
+  await button('Delete space').click();
+  const remove=page.locator('.space-dialog').getByRole('button',{name:'Delete space'});
+  assert.ok(await remove.isDisabled());
+  await page.getByLabel(/^Type/).fill('Our home');
+  await remove.click();
+  await button('Spaces, Personal').waitFor();
   console.log('Mobile space switching, group splitting and family dashboard passed.');
   assert.equal(transfers,afterSync);
   await page.locator('.space-panel').waitFor({state:'detached'});
@@ -797,6 +851,7 @@ try {
   assert.equal(transfers,afterSync+1);
   // Personal copies sync like any other personal transaction.
   assert.deepEqual(uploaded.sort(),[income.id,food.id].sort());
+  await button('Account menu').click();
   await button('Log out').click();
   assert.equal(await page.evaluate(()=>sessionStorage.getItem('transactionFlow.space')),null);
   registered=true;

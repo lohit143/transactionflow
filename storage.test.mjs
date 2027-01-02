@@ -178,7 +178,7 @@ test('encrypted backup rejects tampering, wrong account, wrong passphrase and in
   assert.notDeepEqual(await file.arrayBuffer(), await copy.arrayBuffer());
   assert.ok(!(await file.text()).includes(email));
   const { rows } = await decryptBackup(email, file, password);
-  assert.deepEqual(rows, [{ ...row, remarks: sample.remarks }]);
+  assert.deepEqual(rows, [{ ...row, remarks: sample.remarks, category: '' }]);
   await assert.rejects(decryptBackup('other@example.org', file, password));
   await assert.rejects(decryptBackup(email, file, password + 'wrong'));
   const bytes = new Uint8Array(await file.arrayBuffer());

@@ -357,7 +357,7 @@ function CopyView({ source, row }: { source: string; row: Transaction | null }) 
     <b>{source}</b>
     {row ? <>
       <div>{row.type} · ₹{row.amount.toFixed(2)} · {row.date} · {row.time}</div>
-      <div>{[row.paymentMode, row.counterparty, row.refId && 'Ref ' + row.refId, row.remarks].filter(Boolean).join(' · ')}</div>
+      <div>{[row.category, row.paymentMode, row.counterparty, row.refId && 'Ref ' + row.refId, row.remarks].filter(Boolean).join(' · ')}</div>
     </> : <div>Deleted</div>}
   </div>
 }

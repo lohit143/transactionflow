@@ -1,6 +1,6 @@
 import type { StoredTransaction, Transaction } from './storage'
 
-export const columns = ['date','time','type','amount','counterparty','paymentMode','refId','remarks'] as const
+export const columns = ['date','time','type','amount','counterparty','paymentMode','refId','category','remarks'] as const
 export function value(row: Transaction, key: keyof Transaction) {
   return key === 'time' ? (row.time ?? '').replace(/^(\d\d:\d\d):00$/, '$1') : row[key] ?? ''
 }
@@ -18,7 +18,7 @@ export function parseEntry(raw: Record<string,string>): Transaction {
       (type !== 'credit' && type !== 'debit') || (paymentMode !== 'cash' && paymentMode !== 'online' && paymentMode !== '') ||
       !/^\d+(\.\d+)?$/.test(raw.amount?.trim()) || amount <= 0 || !Number.isSafeInteger(Math.round(amount*100)) ||
       Number(amount.toFixed(2)) !== amount) throw new Error('Invalid transaction')
-  return {uuid,date,time,type,paymentMode,amount,counterparty:raw.counterparty || '',remarks:raw.remarks || '',refId:raw.refId || ''}
+  return {uuid,date,time,type,paymentMode,amount,counterparty:raw.counterparty || '',remarks:raw.remarks || '',refId:raw.refId || '',category:(raw.category || '').trim().slice(0,50)}
 }
 
 type Candidate = { row: Transaction; line?: number; deleted?: boolean }

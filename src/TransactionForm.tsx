@@ -12,14 +12,18 @@ interface Fields {
   counterparty: string;
   remarks: string;
   refId?: string;
+  category?: string;
   type: 'debit' | 'credit';
   paymentMode: paymentModeType;
 }
+
+const commonCategories = ['Groceries', 'Housing', 'Travel', 'Food', 'Bills', 'Salary', 'Health', 'Other'];
 
 interface Props {
   onAddTransaction: (tx: Transaction) => Promise<void>;
   onDismiss: () => void;
   counterpartys: string[];
+  categories?: string[]; // used before, offered as suggestions
   // Shared spaces reuse this dialog with the options below.
   title?: string;
   submitLabel?: string;
@@ -35,7 +39,7 @@ interface Props {
 }
 
 export default function TransactionForm({
-  onAddTransaction, counterpartys, onDismiss, title = 'New transaction', submitLabel = 'Save transaction', hint = '',
+  onAddTransaction, counterpartys, categories = [], onDismiss, title = 'New transaction', submitLabel = 'Save transaction', hint = '',
   initial, expenseOnly, amountLocked, maxLength, issue, onAmount, children, footerOption,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -176,6 +180,15 @@ export default function TransactionForm({
     </div>
   );
 
+  const suggestions = [...new Set([...commonCategories, ...categories.map(item => item.trim()).filter(Boolean)])];
+  const categoryField = (
+    <div className={expenseOnly ? undefined : 'space-category'}>
+      <label htmlFor="category">Category</label>
+      <input id="category" list="category-list" maxLength={50} autoComplete="off" placeholder="e.g. Groceries" {...register('category')}/>
+      <datalist id="category-list">{suggestions.map(item => <option key={item}>{item}</option>)}</datalist>
+    </div>
+  );
+
   const counterpartyField = register('counterparty');
 
   const [notice, setNotice] = useState('');
@@ -194,6 +207,7 @@ export default function TransactionForm({
       counterparty: data.counterparty?.trim() || '',
       remarks: data.remarks?.trim() || '',
       refId: data.refId?.trim() || undefined,
+      category: data.category?.trim() || '',
     };
 
     try {
@@ -260,6 +274,7 @@ export default function TransactionForm({
                 errors.type?.message
               )}
         </fieldset>}
+        {expenseOnly && categoryField}
         {expenseOnly && children}
         <div className="date-time">
           <div>
@@ -304,6 +319,7 @@ export default function TransactionForm({
             </div>
           </div>
         </div>
+        {!expenseOnly && categoryField}
         {!expenseOnly && children}
       </div>
       <button type="button" className="extras-toggle" aria-expanded={showExtras} aria-controls="optional-fields"

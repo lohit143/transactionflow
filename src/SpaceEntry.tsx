@@ -4,20 +4,18 @@ import { allocate, money, paise, type Entry, type Method, type Person, type Valu
 
 type Inputs=Record<string,string>
 type Props={
- group:boolean; people:Person[]; uid:string; entry?:Entry; spaceName:string; counterparties:string[]
+ group:boolean; people:Person[]; uid:string; entry?:Entry; spaceName:string; categories:string[]; counterparties:string[]
  close:()=>void; inPersonal:boolean; save:(draft:Omit<Entry,'author_id'|'revision'>,copy:boolean)=>Promise<void>
 }
 const decimal=(n:number)=>String(n/100)
 const amounts=(values:Values)=>Object.fromEntries(Object.entries(values).map(([k,v])=>[k,decimal(v)]))
 const parse=(values:Inputs)=>Object.fromEntries(Object.entries(values).map(([k,v])=>[k,paise(v)]))
-const categories=['Groceries','Housing','Travel','Food','Bills','Salary','Health','Other']
 
-/** The personal transaction dialog, plus a category and, for groups, the split. */
-export default function SpaceEntry({group,people,uid,entry,spaceName,counterparties,inPersonal,close,save}:Props) {
+/** The personal transaction dialog, plus the split for groups. */
+export default function SpaceEntry({group,people,uid,entry,spaceName,counterparties,categories,inPersonal,close,save}:Props) {
  const [id]=useState(()=>entry?.id??crypto.randomUUID())
  const [copy,setCopy]=useState(false)
  const [amount,setAmount]=useState(entry?decimal(entry.amount_paise):'')
- const [category,setCategory]=useState(entry?.category??'')
  const [payer,setPayer]=useState(entry ? Object.keys(entry.paid).length===1?Object.keys(entry.paid)[0]:'' : uid)
  const [payments,setPayments]=useState<Inputs>(entry?amounts(entry.paid):{})
  // Reopen saved custom splits as exact amounts to preserve every paisa.
@@ -58,7 +56,7 @@ export default function SpaceEntry({group,people,uid,entry,spaceName,counterpart
    </div>)
  }
 
- return <TransactionForm counterpartys={counterparties} onDismiss={close}
+ return <TransactionForm counterpartys={counterparties} categories={categories} onDismiss={close}
    title={entry?'Edit entry':group?'New expense':'New transaction'}
    submitLabel={entry?'Save changes':group?'Save expense':'Save transaction'}
    hint={'Visible to everyone in '+spaceName} issue={issue} onAmount={setAmount}
@@ -66,10 +64,10 @@ export default function SpaceEntry({group,people,uid,entry,spaceName,counterpart
    initial={entry && {
      amount:decimal(entry.amount_paise),type:entry.kind==='income'?'credit':'debit',date:entry.occurred_on,
      time:entry.occurred_time??'',paymentMode:entry.payment_mode??'',counterparty:entry.counterparty??'',
-     refId:entry.reference_id??'',remarks:entry.note
+     refId:entry.reference_id??'',remarks:entry.note,category:entry.category
    }}
    onAddTransaction={tx=>save({
-     id,kind:tx.type==='credit'?'income':'expense',amount_paise:total,category:category.trim()||'Other',
+     id,kind:tx.type==='credit'?'income':'expense',amount_paise:total,category:tx.category||'Other',
      note:tx.remarks??'',occurred_on:tx.date,occurred_time:tx.time,payment_mode:tx.paymentMode,
      counterparty:tx.counterparty??'',reference_id:tx.refId??'',
      method:historical && entry?entry.method:method,paid,portions
@@ -79,11 +77,6 @@ export default function SpaceEntry({group,people,uid,entry,spaceName,counterpart
        <span>Also add to Personal<small>{noShare?'You have no share in this expense':group?(share?'Your share '+money(share):'Adds only your share'):'Only you can see this copy'}</small></span>
        <input type="checkbox" role="switch" aria-label="Also add to Personal" disabled={noShare} checked={copy && !noShare} onChange={e=>setCopy(e.target.checked)}/>
      </label>}>
-   <div className={group?undefined:'space-category'}>
-     <label htmlFor="category">Category</label>
-     <input id="category" list="space-categories" maxLength={50} placeholder="Other" autoComplete="off" value={category} onChange={e=>setCategory(e.target.value)}/>
-     <datalist id="space-categories">{categories.map(v=><option key={v}>{v}</option>)}</datalist>
-   </div>
    {historical && <p className="split">This expense includes a former member. Its amount and split are locked.</p>}
    {group && !historical && <div className="split">
      <div className="split-options">

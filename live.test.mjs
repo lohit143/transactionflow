@@ -50,6 +50,7 @@ try {
     await button('Sync settings').waitFor()
     assert.equal(await rows.count(), name === 'a' ? 1 : 0)
     await context.setOffline(false)
+    await button('Account menu').click()
     await button('Log out').click()
     await page.locator('#email').fill(address)
     await button('Continue').click()

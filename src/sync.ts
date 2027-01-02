@@ -7,7 +7,7 @@ function toCloud(row: Transaction) {
     uuid: row.uuid, date: row.date,
     time: row.time.length === 5 ? row.time + ':00' : row.time,
     type: row.type, amount: row.amount, payment_mode: row.paymentMode ?? '',
-    counterparty: row.counterparty || '', remarks: row.remarks || '', ref_id: row.refId || '',
+    counterparty: row.counterparty || '', remarks: row.remarks || '', ref_id: row.refId || '', category: row.category || '',
   }
 }
 
@@ -17,7 +17,7 @@ function fromCloud(row: Remote): Transaction {
   return {
     uuid: row.uuid, date: row.date, time: row.time.replace(/^(\d\d:\d\d):00$/, '$1'),
     type: row.type, amount: row.amount, paymentMode: row.payment_mode,
-    counterparty: row.counterparty, remarks: row.remarks, refId: row.ref_id,
+    counterparty: row.counterparty, remarks: row.remarks, refId: row.ref_id, category: row.category || '',
   }
 }
 
@@ -89,6 +89,12 @@ async function reconcile(client: Client, uid: string, owner: Account, signal: Ab
         if (here && (dirty || base !== there.version)) await apply(uuid, here, value, there.version)
         continue
       }
+      // An earlier app version stored this revision without its category.
+      if (here && value && !dirty && base === there.version && here.category === undefined &&
+          equal({ ...here, category: value.category }, value)) {
+        await apply(uuid, here, value, there.version)
+        continue
+      }
       if (!here || (!dirty && base && there.version > base)) {
         if (await apply(uuid, here, value, there.version)) received++
         continue
@@ -114,6 +120,10 @@ async function reconcile(client: Client, uid: string, owner: Account, signal: Ab
       conflicts++
       continue
     }
+    // Keep plain entries syncing if the category column has not been deployed yet.
+    if ('category' in values && !values.category && !(there && 'category' in there)) {
+      delete (values as Partial<typeof values>).category
+    }
     const table = client.from('transactions')
     // INSERT relies on (user_id, uuid) uniqueness. PATCH uses optimistic concurrency.
     const request = there
@@ -121,7 +131,7 @@ async function reconcile(client: Client, uid: string, owner: Account, signal: Ab
           .eq('user_id', uid).eq('uuid', identifier).eq('version', there.version)
       : table.insert({ uuid: identifier, ...values })
     const { data, error } = await request.select().maybeSingle()
-    if (error && error.code !== '23505' && !error.code.startsWith('22') && error.code !== '23514') {
+    if (error && error.code !== '23505' && !error.code.startsWith('22') && error.code !== '23514' && error.code !== 'PGRST204') {
       throw new Error('Cloud write failed')
     }
     if (!data || data.uuid !== uuid || data.user_id !== uid) {

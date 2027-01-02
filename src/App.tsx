@@ -10,13 +10,14 @@ import React, { useState, useMemo, useLayoutEffect, useEffect, useRef, useCallba
 
 import { flushSync } from 'react-dom';
 import TransactionForm from './TransactionForm';
+import ProfileMenu from './ProfileMenu';
 import { v4 as uuidv4 } from 'uuid';
 import { CloudAccount, CloudReturn } from './CloudAccount';
 import type { Session } from '@supabase/supabase-js';
 import { receiveApproval, confirmOtp, clearRequest, requestEmailCheck, checkVerifiedEmail, listenForEmail, cloudClient, cloudError, remember, clearCloud, connectProfile, credentials, disconnect, redirect } from './cloud';
 import BackupDialog from './BackupDialog';
 import Sharing from './Sharing';
-import { Share2, Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, LogOut, Eye, EyeOff, FileText } from 'lucide-react';
+import { Share2, Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, Eye, EyeOff, FileText } from 'lucide-react';
 import { emailError, passwordError, hashPassword, verifyPassword, sessionDigest } from './auth';
 import PasswordStrength from './PasswordStrength';
 import ImportDialog from './ImportDialog';
@@ -479,6 +480,7 @@ const TransactionList: React.FC<TransactionListProps> = ({ db, transactions, loa
                 <div className="entry-details">
                   <dl>
                     <div><dt>Type</dt><dd>{type}</dd></div>
+                    {tx.category && <div><dt>Category</dt><dd>{tx.category}</dd></div>}
                     {tx.refId && <div><dt>Reference ID</dt><dd>{tx.refId}</dd></div>}
                     {tx.remarks && <div><dt>Remarks</dt><dd>{tx.remarks}</dd></div>}
                   </dl>
@@ -1048,6 +1050,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
       filtered = filtered.filter(tx =>
         (tx.remarks && tx.remarks.toLowerCase().includes(term)) ||
         (tx.uuid && tx.uuid.toLowerCase().includes(term)) ||
+        (tx.category && tx.category.toLowerCase().includes(term)) ||
         (tx.refId && tx.refId.toLowerCase().includes(term)) ||
         (tx.counterparty && tx.counterparty.toLowerCase().includes(term))
       );
@@ -1150,6 +1153,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
       'counterparty',
       'remarks',
       'refId',
+      'category',
     ];
 
     const csvRows = [
@@ -1215,23 +1219,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
                 }}><Share2 size={17}/>{badge.unread && <span className="share-dot" title="New cloud shares"/>}</button>
               </Tooltip>
               </div>
-              <Tooltip text={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}>
-                <button
-                  aria-label="Toggle theme" aria-pressed={isDarkMode} onClick={toggleDarkMode}
-                  className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
-                >
-                  {isDarkMode ? (
-                    <Sun className="size-5 text-yellow-400" />
-                  ) : (
-                    <Moon className="h-6 w-6 text-gray-700" />
-                  )}
-                </button>
-              </Tooltip>
-              <Tooltip text="Log out or switch account">
-                <button aria-label="Log out" onClick={handleLogout} className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors">
-                  <LogOut className="size-5 text-red-500" />
-                </button>
-              </Tooltip>
+              <ProfileMenu email={account.email} connected={!!badge.uid} dark={isDarkMode} toggleTheme={toggleDarkMode} logOut={handleLogout}/>
             </div>
           </div>
         </div>
@@ -1276,7 +1264,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
         {backup && <BackupDialog email={account.email} db={db} onClose={() => setBackup(false)} onRestore={fetchData}/>}
         {csvFile && <ImportDialog db={db} file={csvFile} close={() => setCsvFile(undefined)} reload={fetchData}/>}
         {adding && (
-          <TransactionForm onAddTransaction={handleAddTransaction} counterpartys={uniqueUsers}
+          <TransactionForm onAddTransaction={handleAddTransaction} counterpartys={uniqueUsers} categories={allTransactions.map(tx => tx.category ?? '')}
             onDismiss={() => setAdding(false)} />
         )}
 
