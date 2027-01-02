@@ -561,8 +561,13 @@ try {
   await page.getByText(user.email, {exact:true}).waitFor();
   await button('Close cloud account').click();
   await button('Account menu').click();
+  await page.evaluate(()=>{
+    window.exited=[];
+    document.addEventListener('animationstart',e=>window.exited.push(e.animationName));
+  });
   await button('Log out').click();
   await page.locator('#email').waitFor();
+  await page.waitForFunction(()=>window.exited.includes('exit-app')&&document.documentElement.dataset.exit===undefined&&!document.querySelector('[data-round]'));
   assert.equal(await page.evaluate(() => sessionStorage.getItem('transactionFlow.cloud')), null);
   assert.equal(transfers, afterSync, 'no automatic sync after reconnect');
   assert.ok(requests.every(req => new URL(req.url()).pathname.startsWith('/auth/v1/') &&
@@ -605,16 +610,9 @@ try {
   await page.getByText(/Email limit reached/).waitFor();
   await button('Continue').click();
   await page.getByText('Check your inbox').waitFor();
-  const steps=page.locator('.step-slide');
-  await page.waitForFunction(()=>document.querySelector('.step-slide').getAnimations().length||!document.querySelector('[data-leaving]'));
-  if(process.env.TF_MOTION_PREVIEW&&await page.locator('[data-leaving]').count()){
-    await page.evaluate(()=>document.querySelector('.auth-panel').getAnimations({subtree:true}).forEach(a=>{a.pause();a.currentTime=90}));
-    await page.screenshot({path:process.env.TF_MOTION_PREVIEW+'login.png',animations:'allow'});
-    await page.evaluate(()=>document.querySelector('.auth-panel').getAnimations({subtree:true}).forEach(a=>a.play()));
-  }
-  await page.locator('[data-leaving]').waitFor({state:'detached'});
-  await page.waitForFunction(()=>!document.querySelector('.step-slide').getAnimations().length);
-  assert.ok(await steps.evaluate(el=>Math.abs(el.offsetHeight-el.firstElementChild.offsetHeight)<=1),'the card settles at the height of its step');
+  await page.locator('[data-leaving]').first().waitFor({state:'detached'});
+  await page.waitForFunction(()=>[...document.querySelectorAll('.step-pane')].every(pane=>
+    !pane.getAnimations().length&&Math.abs(pane.offsetHeight-pane.firstElementChild.offsetHeight)<=1));
   assert.equal(await page.evaluate(()=>document.activeElement.id),'otp');
   const verificationTab = await context.newPage();
   await verificationTab.goto(url + '?callback=1' + fragment + 'signup');
@@ -626,7 +624,12 @@ try {
   console.log('Email confirmation opened password setup in both tabs.');
   await page.locator('#password').fill('Test!729');
   await page.locator('#confirm').fill('Test!729');
+  await page.evaluate(()=>{
+    window.entered=[];
+    document.addEventListener('animationstart',e=>window.entered.push(e.animationName));
+  });
   await button('Set password').click();
+  await page.waitForFunction(()=>window.entered.includes('enter-app')&&document.documentElement.dataset.enter===undefined);
   await button('Sync transactions').waitFor();
   assert.equal(updates,1);
   assert.equal(transfers,afterSync);

@@ -667,13 +667,36 @@ body:has(.new-dialog[open]) { overflow: hidden; }
   .flow.auth-screen { padding: 14px 16px 0; }
   .auth-layout { padding-block: 20px clamp(72px, 30vw, 165px); }
 }
-.step-slide { position: relative; overflow: clip; }
-.step-slide > [data-leaving] { position: absolute; inset: 0 0 auto; pointer-events: none; }
-.auth-panel form {
-  padding: clamp(18px, 6vw, 30px);
-  display: grid;
-  gap: 14px;
+.auth-panel form { padding: clamp(18px, 6vw, 30px); }
+/* Each part carries the space above it, so a closed part leaves no gap. */
+.auth-panel .step-field { margin-top: 14px; }
+.step-pane { position: relative; }
+.step-content { display: grid; gap: 14px; padding-top: 14px; }
+.step-content:empty, [data-pane=title] > .step-content { padding-top: 0; }
+[data-pane=title] > .step-content { gap: 0; }
+[data-pane=email-error] > .step-content:not(:empty) { padding-top: 5px; }
+.step-pane > [data-leaving] { position: absolute; inset: 0 0 auto; pointer-events: none; }
+.flow .auth-panel button.step-button {
+  position: relative;
+  width: 100%;
+  margin: 18px auto 0;
+  overflow: hidden;
+  white-space: nowrap;
 }
+.flow .auth-panel button.step-button[data-round] { width: 44px; height: 44px; padding: 0; border-radius: 22px; }
+.step-old, [data-round] > .step-label { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+[data-round] > .step-label { opacity: 0; }
+.step-arrow { position: relative; display: grid; place-items: center; width: 18px; height: 18px; }
+.step-arrow i {
+  position: absolute;
+  inset: -1px;
+  border: 2.5px solid #ffffff4d;
+  border-top-color: white;
+  border-radius: 50%;
+  opacity: 0;
+}
+[aria-busy=true] > .step-arrow svg { opacity: 0; scale: .4; }
+[aria-busy=true] > .step-arrow i { opacity: 1; }
 .auth-panel h1 { font-size: clamp(23px, 6vw, 27px); font-weight: 650; letter-spacing: -.04em; }
 .auth-panel :is(p, small) { display: block; margin-top: 4px; color: var(--muted); }
 .auth-panel small { font-size: 13px; }
@@ -754,7 +777,15 @@ body:has(.new-dialog[open]) { overflow: hidden; }
   @supports (width: 1cqw) {
     .bloom-patch { display: block; animation: flower-wind 6.8s ease-in-out infinite; }
   }
-  .auth-panel { animation: form-arrive 460ms cubic-bezier(.2,.8,.2,1) 90ms backwards; }
+  .flow .auth-panel button.step-button { transition: width 340ms cubic-bezier(.3, .7, .2, 1), border-radius 340ms ease, filter 160ms ease; }
+  /* The circle closes once the arrow has run past the label. */
+  .flow .auth-panel button.step-button[data-round] { transition-delay: 290ms; }
+  [data-round] > .step-arrow :is(svg, i) { transition-delay: 430ms !important; }
+  .step-arrow i { transition: opacity 160ms ease; animation: spin .8s linear infinite; }
+  .flow .step-arrow svg { transition: opacity 160ms ease, scale 200ms ease; }
+  /* A quick answer should not flash the spinner inside the full-width button. */
+  [aria-busy=true]:not([data-round]) > .step-arrow :is(svg, i) { transition-delay: 180ms; }
+  .auth-panel:not(.settled) { animation: form-arrive 460ms cubic-bezier(.2,.8,.2,1) 90ms backwards; }
 }
 @keyframes soft-glow {
   from { opacity: .08; transform: translate(-50%, -50%) scale(.55); }
@@ -868,7 +899,7 @@ body:has(.new-dialog[open]) { overflow: hidden; }
 
 /* Keep the previous theme visible outside the expanding circle. */
 /* Switching spaces is left out, or numbers arriving mid-switch would not roll. */
-:root:not([data-space]):active-view-transition .flow * { transition: none !important; }
+:root:not([data-space], [data-enter]):active-view-transition .flow * { transition: none !important; }
 ::view-transition-old(root), ::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
@@ -879,6 +910,50 @@ body:has(.new-dialog[open]) { overflow: hidden; }
 @keyframes theme-spread {
   from { clip-path: circle(0 at var(--theme-origin)); }
   to { clip-path: circle(var(--theme-radius) at var(--theme-origin)); }
+}
+
+/* Signing in: the loading circle grows over the page and clears to show the app. */
+:root[data-enter] .step-button { view-transition-name: enter-button; }
+:root[data-enter] .step-arrow { visibility: hidden; }
+:root[data-enter]::view-transition-old(root) { animation: none; }
+:root[data-enter]::view-transition-new(root) { animation: enter-app 640ms cubic-bezier(.5, 0, .2, 1) both; }
+/* A drawn circle stays sharp at any size. The button's own picture would blur. */
+:root[data-enter]::view-transition-group(enter-button) { z-index: 1; animation: none; }
+:root[data-enter]::view-transition-old(enter-button) {
+  object-position: -999px;
+  border-radius: 50%;
+  background: #2159cf;
+  animation: enter-button 640ms cubic-bezier(.5, 0, .2, 1) both;
+}
+@keyframes enter-app {
+  from { clip-path: circle(var(--circle-small) at var(--circle-at)); }
+  to { clip-path: circle(var(--circle-full) at var(--circle-at)); }
+}
+@keyframes enter-button {
+  from { scale: 1; opacity: 1; }
+  35% { opacity: 1; }
+  to { scale: var(--circle-scale); opacity: 0; }
+}
+
+/* Logging out runs the same way back: the app closes into the circle, which opens into the button. */
+:root[data-exit] .step-button { view-transition-name: enter-button; }
+:root[data-exit]::view-transition-new(root) { animation: none; }
+:root[data-exit]::view-transition-old(root) { z-index: 1; animation: exit-app 640ms cubic-bezier(.6, 0, .25, 1) both; }
+:root[data-exit]::view-transition-group(enter-button) { z-index: 1; animation: none; }
+:root[data-exit]::view-transition-new(enter-button) {
+  object-position: -999px;
+  border-radius: 50%;
+  background: #2159cf;
+  animation: exit-button 640ms cubic-bezier(.6, 0, .25, 1) both;
+}
+@keyframes exit-app {
+  from { clip-path: circle(var(--circle-full) at var(--circle-at)); }
+  to { clip-path: circle(var(--circle-small) at var(--circle-at)); }
+}
+@keyframes exit-button {
+  from { scale: var(--circle-scale); opacity: 0; }
+  65% { opacity: 1; }
+  to { scale: 1; opacity: 1; }
 }
 
 /* The share screen opens from its header icon and closes back into it. */

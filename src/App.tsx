@@ -19,9 +19,11 @@ import BackupDialog from './BackupDialog';
 import Sharing from './Sharing';
 import { useShareScreen } from './useShareScreen';
 import Rolling from './Rolling';
-import StepSlide from './StepSlide';
+import StepPane from './StepPane';
+import StepButton from './StepButton';
+import { closeIntoButton, openFromButton, useClosing } from './loginMotion';
 import { useRowMotion } from './useRowMotion';
-import { Share2, Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, Eye, EyeOff, FileText } from 'lucide-react';
+import { Share2, Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, Eye, EyeOff, FileText } from 'lucide-react';
 import { emailError, passwordError, hashPassword, verifyPassword, sessionDigest } from './auth';
 import PasswordStrength from './PasswordStrength';
 import ImportDialog from './ImportDialog';
@@ -544,9 +546,10 @@ let verification: Promise<EmailCheck> | undefined;
 let linkConsumed = false;
 const emailLink = typeof redirect === 'object' && redirect.kind === 'email' ? redirect : null;
 
-const stepOrder = { email: 0, checking: 1, sent: 2, pair: 3, approved: 4, create: 5, login: 5 };
-
 function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: LoginScreenProps) {
+  const closing = useClosing();
+  // After a logout the card is already in place behind the closing app.
+  const [settled] = useState(closing);
   const [error, setError] = useState('');
   const [device, setDevice] = useState(() => emailLink ? undefined : pendingDevice());
   const [step, setStep] = useState<'email' | 'checking' | 'sent' | 'login' | 'create' | 'pair' | 'approved'>(emailLink && !linkConsumed ? 'checking' : device ? 'sent' : 'email');
@@ -752,14 +755,13 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
         </button>
       </div>
       <div className="auth-layout">
-        <section className="auth-panel" aria-labelledby="auth-title">
-        <StepSlide step={step} order={stepOrder[step]}>
-        <form key={step} noValidate onSubmit={submit} onChange={event => {
+        <section className={settled ? 'auth-panel settled' : 'auth-panel'} aria-labelledby="auth-title">
+        <form noValidate onSubmit={submit} onChange={event => {
           setError('');
           const name = (event.target as HTMLInputElement).name;
           setIssues(prev => ({...prev, [name]: '', ...(name === 'password' ? {confirm: ''} : {})}));
         }}>
-          <div>
+          <StepPane name="title" step={step}>
             <h1 id="auth-title">{{email:'Welcome', checking:'Checking your account', sent:'Check your inbox', pair:'Approve your other device?', approved:'Device approved', login:'Welcome back', create:'Set your password'}[step]}</h1>
             <p>{step === 'email' ? 'Enter your email to sign in or get started.' :
               step === 'checking' ? 'Verifying your email...' :
@@ -768,8 +770,8 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
               step === 'approved' ? 'Return to your original device. Keep the app open and online to continue.' :
               hasPassword ? 'Enter your password to continue.' :
               verified ? 'Choose a password to use on all your devices.' : 'You’re offline. Set a password for this device. Sign in online to connect with the same credentials.'}</p>
-          </div>
-          <div>
+          </StepPane>
+          <div className="step-field">
             <label htmlFor="email">Email address</label>
             <div className={`secret-field ${issues.email && isShaking ? 'field-shake' : ''}`}>
               <Mail size={17} aria-hidden="true"/>
@@ -777,8 +779,9 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
                 onChange={event => setDraftEmail(event.target.value)}
                 aria-invalid={!!issues.email} aria-describedby={issues.email ? "email-error" : undefined}/>
             </div>
-            {issues.email && <p role="alert" id="email-error">{issues.email}</p>}
+            <StepPane name="email-error" step={issues.email ? 'shown' : 'none'}>{issues.email && <p role="alert" id="email-error">{issues.email}</p>}</StepPane>
           </div>
+          <StepPane name="fields" step={step} focus>
           {step === 'sent' && device && <>
             <EmailCode key={device.channel} busy={busy}/>
             <div className="pair-hint">
@@ -805,10 +808,12 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
               )}
             </div>
           )}
-          {error && <p role="alert">{error}</p>}
-          {step !== 'checking' && step !== 'approved' && <button type="submit" disabled={busy}>
-            {busy ? 'Please wait…' : step === 'email' ? 'Continue' : step === 'sent' ? 'Verify code' : step === 'pair' ? 'Numbers match, approve' : hasPassword ? 'Sign in' : 'Set password'} <ArrowRight size={18}/>
-          </button>}
+          </StepPane>
+          <StepPane name="error" step={error ? 'shown' : 'none'}>{error && <p role="alert">{error}</p>}</StepPane>
+          {/* A fresh button for pairing, so a repeated Enter from the step before cannot approve a device. */}
+          {step !== 'checking' && step !== 'approved' && <StepButton key={step === 'pair' ? 'pair' : 'step'} busy={busy} round={closing || (busy && step !== 'email')}
+            label={step === 'email' ? 'Continue' : step === 'sent' ? 'Verify code' : step === 'pair' ? 'Numbers match, approve' : hasPassword ? 'Sign in' : 'Set password'}/>}
+          <StepPane name="links" step={step}>
           {step === 'pair' && verified && <button type="button" disabled={busy}
             onClick={() => finishCheck({...verified, pairing:undefined})}>Continue on this device only</button>}
           {step === 'sent' && <button type="button" disabled={busy || cooldown > 0} onClick={async () => {
@@ -840,8 +845,8 @@ function LoginScreen({ onLogin, onSetPassword, isDarkMode, toggleDarkMode }: Log
               Use a different email
             </button>
           )}
+          </StepPane>
         </form>
-        </StepSlide>
         <div className="auth-storage"><HardDrive size={16}/>Transactions stay on this device until you sync.</div>
         </section>
       </div>
@@ -1054,7 +1059,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
     setCloudNotice(!session && sharedLogin ? await connectProfile(owner, password) : '');
     sessionStorage.setItem(sessionEmail, owner.email);
     sessionStorage.setItem(sessionKey, token);
-    setAccount(owner);
+    await openFromButton(() => setAccount(owner));
   };
 
   const handleSetPassword = async (email: string, password: string, session?: Session) => {
@@ -1096,7 +1101,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
     sessionStorage.removeItem(sessionKey);
     sessionStorage.removeItem(sessionEmail);
     sessionStorage.removeItem(sessionSpace);
-    onExit();
+    closeIntoButton(onExit);
   };
 
   // --- Data Handlers ---
