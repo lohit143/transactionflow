@@ -4,6 +4,7 @@ import './index.css'
 import App from './App.tsx'
 import './buttons.css'
 import './dialogs.css'
+import './headerMenus.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -124,3 +124,107 @@
 @media (max-width: 480px) {
   .flow .entry-dialog .extras-toggle small { display: none; }
 }
+
+.payer-picker { position: relative; min-width: 0; }
+.payer-picker > :is(span,svg) {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  right: 12px;
+}
+.payer-picker > span {
+  left: 9px;
+  right: auto;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--button-blue);
+  background: var(--button-tint);
+}
+.fields .payer-picker #expense-payer {
+  appearance: none;
+  cursor: pointer;
+  border-radius: 10px;
+  padding-inline: 41px 34px;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.fields .payer-picker select:is(:hover,:focus-visible) {
+  border-color: var(--button-blue);
+  box-shadow: 0 0 0 3px var(--button-tint);
+}
+@supports (appearance: base-select) {
+  @media (pointer:fine) {
+    .fields .payer-picker #expense-payer, #expense-payer::picker(select) { appearance: base-select; }
+    #expense-payer::picker-icon { display: none; }
+    #expense-payer::picker(select) {
+      width: anchor-size(width);
+      max-width: calc(100vw - 32px);
+      max-height: 40dvh;
+      padding: 5px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--paper);
+      color: var(--ink);
+      box-shadow: 0 12px 32px #03163024;
+    }
+    #expense-payer option { padding: 10px; border-radius: 8px; overflow-wrap: anywhere; }
+    #expense-payer option:is(:checked,:hover,:focus) { color: var(--button-blue); background: var(--button-tint); }
+  }
+}
+.flow .entry-dialog .split-step label { font-size: 14px; }
+.flow .fields .split-row input[type=checkbox] {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  padding: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1.5px solid var(--control-line);
+  background: var(--paper);
+}
+.flow .fields .split-row input[type=checkbox]:checked {
+  background: #225fd6;
+  border-color: transparent;
+}
+.split-row input[type=checkbox]:checked::after {
+  content: "";
+  width: 6px;
+  height: 11px;
+  border: solid white;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.fields .split-row:hover label { color: var(--button-blue); }
+.fields .split-row strong { color: var(--button-blue); font-variant-numeric: tabular-nums; }
+.flow .entry-dialog .fields.extra { padding-top: 4px; }
+.fields.extra > * { min-width: 0; }
+.fields .party-picker #party { padding-inline: 34px 36px; }
+.party-picker button[aria-label="Clear user"] {
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+}
+.party-results {
+  margin-top: 5px;
+  padding: 4px;
+  max-height: 144px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.party-results button { min-height: 40px; overflow-wrap: anywhere; border-radius: 7px; }
+@media (max-width: 760px) {
+  .party-results button { min-height: 44px; }
+  .fields .split-row label { min-height: 46px; }
+}

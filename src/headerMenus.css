@@ -1,0 +1,116 @@
+/* Header menus share a surface and a consistent row rhythm. */
+.flow .profile-panel,
+.flow .space-panel:not(.creating) {
+  box-shadow: 0 16px 44px -10px #05193938, 0 3px 9px #0719380a;
+  color: var(--ink);
+}
+.flow .profile-panel {
+  width: min(312px, calc(100vw - 36px));
+  max-height: calc(100dvh - 76px);
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: 18px;
+}
+.profile-panel .profile-info {
+  margin: 0 0 6px;
+  padding: 14px 10px;
+  background: linear-gradient(115deg,var(--button-tint),var(--bg));
+  border: none;
+  border-radius: 12px;
+}
+.profile-panel .profile-avatar {
+  background: linear-gradient(145deg,#3479ee,#2645b0);
+  color: white;
+  font-weight: 700;
+  font-size: 17px;
+}
+.profile-panel .profile-info strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  font-size: 14px;
+}
+.profile-panel .profile-info small {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.profile-info small::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--muted);
+}
+.profile-info small[data-connected=true]::before { background: var(--green); }
+.flow header .profile-menu .profile-panel button {
+  padding-inline: 12px;
+  gap: 12px;
+  font-size: 14px;
+}
+.flow header .profile-menu .profile-panel .profile-logout:hover {
+  background: color-mix(in srgb,var(--red) 8%,var(--paper));
+}
+.profile-panel button i { width: 36px; height: 20px; border-radius: 12px; }
+.profile-panel button i::before { width: 16px; height: 16px; }
+.profile-panel button[aria-checked=true] i::before { transform: translateX(16px); }
+
+@media (min-width:641px) {
+  .space-panel .sp-list { width: 320px; }
+  .space-panel:not(.creating) { border-radius: 18px; }
+}
+.space-panel .sp-list .sp-search { margin: 10px 10px 0; }
+.sp-list .sp-search input[type=search] {
+  min-height: 38px;
+  border-radius: 10px;
+  padding-left: 34px;
+  background: var(--bg);
+  border-color: transparent;
+  font-size: 14px;
+}
+.sp-list .sp-search input[type=search]:focus-visible {
+  background: var(--paper);
+  outline: 2px solid var(--button-tint);
+  outline-offset: 0;
+  border-color: var(--button-blue);
+}
+.space-panel .sp-search svg { left: 12px; top: 50%; transform: translateY(-50%); }
+.space-panel .sp-list .sp-body { padding: 8px; }
+.space-switch .space-panel .sp-list .space-row {
+  min-height: 54px;
+  padding: 7px 10px;
+  gap: 11px;
+  border-radius: 12px;
+}
+.space-panel .sp-list .sp-icon { width: 34px; height: 34px; border-radius: 10px; }
+.space-panel .sp-list .sp-icon svg { width: 17px; height: 17px; }
+.space-panel .sp-copy strong { font-size: 14px; line-height: 1.4; }
+.space-panel .sp-copy small { font-size: 12px; line-height: 1.45; }
+.space-switch .space-panel .space-row[aria-current=true] {
+  border-color: transparent;
+  background: var(--sp-tint);
+}
+.space-panel .sp-list .sp-active {
+  background: var(--sp-blue);
+  color: var(--paper);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 0;
+  gap: 0;
+}
+.space-panel .sp-active svg { width: 14px; height: 14px; stroke-width: 2.5; }
+.space-panel .sp-list .sp-foot {
+  background: var(--bg);
+  padding: 10px;
+}
+.space-switch .space-panel .sp-list .sp-foot button { min-height: 40px; border-radius: 11px; font-size: 14px; }
+@media (max-width:640px) {
+  .sp-list .sp-search input[type=search] { min-height: 44px; font-size: 16px; }
+  .space-panel .sp-list .sp-search { margin-top: 4px; }
+  .space-panel .sp-list .sp-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .space-switch .space-panel .sp-list .sp-foot button { min-height: 44px; }
+  .flow header .profile-menu .profile-panel button { min-height: 48px; }
+}

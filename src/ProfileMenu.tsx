@@ -34,9 +34,9 @@ export default function ProfileMenu({ email, connected, dark, toggleTheme, logOu
     </button>
     {open && <div id="profile-panel" className="profile-panel">
       <div className="profile-info">
-        <span className="profile-avatar" aria-hidden="true"><UserRound size={20}/></span>
-        <div><small>Logged in as</small><strong title={email}>{email}</strong>
-          <small>{connected ? 'Cloud account connected' : 'Saved on this device only'}</small></div>
+        <span className="profile-avatar" aria-hidden="true">{email.slice(0,1).toUpperCase()}</span>
+        <div><strong title={email}>{email}</strong>
+          <small data-connected={connected}>{connected ? 'Cloud account connected' : 'Saved on this device only'}</small></div>
       </div>
       <button type="button" role="switch" aria-label="Dark mode" aria-checked={dark} onClick={toggleTheme}>
         {dark ? <Moon size={17}/> : <Sun size={17}/>}Dark mode<i aria-hidden="true"/>

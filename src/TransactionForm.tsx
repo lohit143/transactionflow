@@ -341,7 +341,8 @@ export default function TransactionForm({
         </fieldset>
         <div>
           <label htmlFor="party">{userLabel} <small>(optional)</small></label>
-            <div ref={userInputWrapperRef} className="relative">
+            <div ref={userInputWrapperRef} className="party-picker">
+              <div className="relative">
               <Search className="w-3.5 h-3.5 text-gray-400 dark:text-gray-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 id="party" type="text" maxLength={maxLength?.party}
@@ -378,7 +379,7 @@ export default function TransactionForm({
                     setHighlightedIndex(-1);
                   }
                 }}
-                placeholder="Search or enter a name"
+                placeholder="Search or add a name"
                 className={`${getInputClass(false)} pl-8 pr-8`}
               />
               {counterpartyValue && (
@@ -395,17 +396,17 @@ export default function TransactionForm({
                 </button>
               )}
 
+              </div>
             {isUserDropdownOpen &&
               filteredUsers.length > 0 &&
               (
                 <div ref={userDropdownRef}
-                  className="absolute inset-x-0 top-full mt-1 z-10 max-h-40 overflow-y-auto bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl py-1">
+                  className="party-results">
                   {filteredUsers.map((user, idx) => (
                     <button
                       key={user}
                       type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
+                      onClick={() => {
                         setValue('counterparty', user, { shouldDirty: true });
                         setIsUserDropdownOpen(false);
                         setHighlightedIndex(-1);

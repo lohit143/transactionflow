@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Wallet, Users } from 'lucide-react'
+import { Wallet, Users, ChevronDown } from 'lucide-react'
 import TransactionForm from './TransactionForm'
 import { allocate, money, paise, type Entry, type Person, type Values } from './spaceLedger'
 
@@ -86,10 +86,13 @@ export default function SpaceEntry({group,people,uid,entry,spaceName,counterpart
    {group && !historical && !custom && <div className="split">
      <div className="split-step">
        <label htmlFor="expense-payer"><Wallet size={17}/>Who paid?</label>
-       <select id="expense-payer" value={payer} onChange={e=>setPayer(e.target.value)}>
-         {people.map(p=><option key={p.id} value={p.id}>{p.id===uid?'You · ':''}{p.email}</option>)}
-         <option value="">Multiple payers</option>
-       </select>
+       {payer ? <div className="payer-picker">
+         <span aria-hidden="true">{people.find(p=>p.id===payer)?.email[0]?.toUpperCase()}</span>
+         <select id="expense-payer" value={payer} onChange={e=>setPayer(e.target.value)}>
+           {people.map(p=><option key={p.id} value={p.id}>{p.id===uid?'You · ':''}{p.email}</option>)}
+         </select>
+         <ChevronDown size={16} aria-hidden="true"/>
+       </div> : <button id="expense-payer" type="button" className="split-convert" onClick={()=>setPayer(uid)}>Switch to one payer</button>}
      </div>
      {!payer && <fieldset><legend>Who contributed money? Enter the amount each paid.</legend>{rows(payments,setPayments,'Payment')}</fieldset>}
      <h3 className="split-heading"><Users size={17}/>Split equally</h3>
