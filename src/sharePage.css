@@ -16,11 +16,19 @@
 .share-identity h2 { line-height:1.2; }
 .share-identity p { color:var(--muted); font-size:13px; margin-top:3px; }
 .share-page .share-title { margin-block:10px 20px; }
-.share-page .share-switch button[aria-pressed=true] {
-  background:#215dcc;
+.share-page .share-blocked { display:grid; justify-items:center; padding:56px 20px; }
+.share-blocked strong { font-size:16px; font-weight:650; }
+.share-blocked p { max-width:44ch; color:var(--muted); line-height:1.55; }
+.share-blocked button {
+  min-height:44px;
+  margin-top:18px;
+  padding:0 18px;
+  border-radius:12px;
+  font-weight:600;
   color:white;
-  box-shadow:0 2px 5px #12347720;
+  background:#215dcc;
 }
+.share-blocked button:hover { background:#174baa; }
 .share-page.sharing .share-tabs {
   gap:6px;
   padding-bottom:10px;
@@ -91,7 +99,6 @@
 .share-welcome .share-note svg { color:var(--green); }
 @media(max-width:700px) {
   .share-page .share-title { flex-direction:column; align-items:stretch; gap:16px; margin-bottom:12px; }
-  .share-page .share-switch button { flex:1; padding-inline:4px; }
   .share-page.sharing .share-tabs { gap:2px; }
   .share-page.sharing .share-tabs button { padding:0; flex:1; font-size:13px; min-height:44px; }
   .share-page .share-history .share-welcome { grid-template-columns:minmax(0,1fr); text-align:center; }

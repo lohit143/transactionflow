@@ -5,8 +5,9 @@ import { shareClient } from './cloudShares'
 import type { Account } from './storage'
 import './spaces.css'
 import { queued, scopeFor } from './spaceCache'
+import { switchFrom } from './spaceSwitch'
 
-type Props = { account: Account; uid: string; currentName?:string; select:(id:string,name?:string)=>void; current?:string }
+type Props = { account: Account; uid: string; currentName?:string; select:(id:string,name?:string,kind?:'family'|'group')=>void; current?:string }
 type Space = {
   id: string
   name: string
@@ -80,13 +81,18 @@ export default function Spaces(props: Props) {
       <Layers3 size={13}/><span className="sp-name">{label}</span><ChevronDown size={14}/>
       {alert && <span className="space-dot" title="Space updates"/>}
     </button>
-    {open && <div className={leaving?'space-layer leaving':'space-layer'}><div className="space-backdrop" onClick={close}/><Directory key={visit} {...props} close={close}/></div>}
+    {open && <div className={leaving?'space-layer leaving':'space-layer'}><div className="space-backdrop" onClick={close}/><Directory key={visit} {...props} close={close} hide={()=>{trigger.current?.focus({preventScroll:true});setOpen(false)}}/></div>}
   </div>
 }
 
-function Directory({account, uid, close, select, current}: Props & {close: () => void}) {
+function Directory({account, uid, close, hide, select, current}: Props & {close:()=>void; hide:()=>void}) {
   const [invites,setInvites] = useState<{id:string;name:string;email:string;role:string}[]>([])
-  function choose(id:string,label?:string) { close(); select(id,label) }
+  function choose(row:HTMLElement,space?:Space) {
+    const id=space?.id??''
+    const open=()=>select(id,space?.name,space?.kind)
+    // Choosing the space already on screen only closes the list.
+    if(id===(current??'') || !switchFrom(row,()=>{hide();open()})){close();open()}
+  }
   async function reply(invite:string, accepted:boolean) {
     setBusy(true)
     try {
@@ -225,7 +231,7 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
             if(e.key==='ArrowDown'){e.preventDefault();first?.focus()}
           }}/></div>
       <div className="sp-body">
-        {personal && <button className="space-row" aria-current={!current} onClick={()=>choose('')}>
+        {personal && <button className="space-row" aria-current={!current} onClick={e=>choose(e.currentTarget)}>
           <span className="sp-icon"><LockKeyhole/></span>
           <span className="sp-copy"><strong>Personal</strong><small>Only you can see this ledger</small></span>
           {!current?<span className="sp-active"><Check size={14}/>Active</span>:<ChevronRight size={16}/>}
@@ -239,7 +245,7 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
         {status && <p role="status">{status}</p>}
         {error && <p role="alert">{error}</p>}
         {!busy && !error && !personal && !filtered.length && <p role="status">No matching spaces. Try a different name.</p>}
-        {filtered.map(s=><button className={'space-row '+s.kind} aria-current={s.id===current} onClick={()=>choose(s.id,s.name)} key={s.id}>
+        {filtered.map(s=><button className={'space-row '+s.kind} aria-current={s.id===current} onClick={e=>choose(e.currentTarget,s)} key={s.id}>
           <span className="sp-icon">{s.kind==='family'?<House/>:<Users/>}</span>
           <span className="sp-copy"><strong>{s.name}</strong>
             <small className="capitalize">{s.kind} · {s.owner_id===uid?'Owner':s.space_members[0]?.role}</small></span>

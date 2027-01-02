@@ -164,51 +164,11 @@ try {
   await page.locator('.transaction-line').first().waitFor();
   await button('Share transactions').click();
   assert.equal(new URL(page.url()).hash, '#sharing');
+  await page.locator('.share-page').waitFor();
   assert.equal(await page.locator('.transaction-line').count(),0);
-  const shareSearch = page.getByLabel('Search transactions',{exact:true});
-  await shareSearch.fill('nothing-matches');
-  await page.getByText(/No matching transactions/).waitFor();
-  await shareSearch.fill('123');
-  await page.locator('.share-picker .entry').waitFor();
-  await shareSearch.clear();
-  await button('Received').click();
-  await page.getByText('Nothing received yet').waitFor();
-  await button('Check for shares').click();
-  await page.getByText('Nothing received yet').waitFor();
-  if (process.env.TF_SHARE_PREVIEW) {
-    for (const width of [1200,320,390]) {
-      await page.setViewportSize({width,height:760});
-      await page.evaluate(dark=>document.documentElement.classList.toggle('dark',dark),width===390);
-      const panel = page.locator('.sharing');
-      assert.ok(await panel.evaluate(node=>node.scrollWidth<=node.clientWidth));
-      await panel.screenshot({path:process.env.TF_SHARE_PREVIEW+'inbox'+width+'.png', animations:'disabled'});
-    }
-    await page.evaluate(()=>document.documentElement.classList.remove('dark'));
-    await page.setViewportSize({width:1280,height:800});
-  }
-  await button('Sent').click();
-  await page.getByText('Nothing shared yet').waitFor();
-  await button('Start sharing').click();
-  await button('Date range').click();
-  assert.equal(await page.locator('.sharing input[type=date]').count(), 2);
-  await button('Date range').click();
-  await button('Latest 4').click();
-  await button('Deselect all').click();
-  await page.locator('.share-picker input').first().check();
-  if (process.env.TF_SHARE_PREVIEW) {
-    for (const [width, dark] of [[1280, false], [900, false], [360, true]]) {
-      await page.setViewportSize({width, height: 760});
-      await page.evaluate(value => document.documentElement.classList.toggle('dark', value), dark);
-      const panel = page.locator('.sharing');
-      await panel.getByText('Quick select').waitFor();
-      assert.ok(await panel.evaluate(node => node.scrollWidth <= node.clientWidth));
-      await panel.screenshot({path: process.env.TF_SHARE_PREVIEW + width + '.png', animations:'disabled'});
-    }
-    await page.evaluate(() => document.documentElement.classList.remove('dark'));
-    await page.setViewportSize({width:1280, height:800});
-  }
-  await button('Share (1)').click();
-  await page.getByText('Enter a valid email for each recipient.').waitFor();
+  await page.getByText('You’re offline',{exact:true}).waitFor();
+  assert.equal(await page.getByText('This browser').count(),0);
+  assert.equal(await page.locator('.share-tabs').count(),0);
   await page.keyboard.press('Escape');
   await button('Account menu').click();
   await button('Log out').click();
@@ -263,7 +223,9 @@ try {
   await button('Close cloud account').click();
   assert.equal(requests.length, 0);
   await context.setOffline(false);
-  await button('Sync settings').click();
+  await button('Share transactions').click();
+  await page.getByText('Sign in to share').waitFor();
+  await page.locator('.share-blocked button').click();
   await button('Create cloud account').click();
   await page.getByLabel('Cloud email').fill(user.email);
   await page.locator('.cloud-panel input[name=password]').fill('Test cloud registration password!72');
@@ -274,6 +236,7 @@ try {
   await button('Send reset link').click();
   await page.getByText(/If your account is eligible/).waitFor();
   await button('Close cloud account').click();
+  await button('Back to transactions').click();
   const callback = await context.newPage();
   const fragment = '#access_token=' + session.access_token + '&refresh_token=test-only&type=';
   await callback.goto(url + fragment + 'signup');
@@ -368,7 +331,54 @@ try {
   await button('Close cloud account').click();
   const modal = page.locator('.share-page');
   await page.locator('.share-trigger').click();
-  await modal.getByRole('button',{name:'Cloud',exact:true}).click();
+  const shareSearch = page.getByLabel('Search transactions',{exact:true});
+  await shareSearch.fill('nothing-matches');
+  await page.getByText(/No matching transactions/).waitFor();
+  await shareSearch.fill('123');
+  await page.locator('.share-picker .entry').waitFor();
+  await shareSearch.clear();
+  await button('Received').click();
+  await page.getByText('Nothing received yet').waitFor();
+  await button('Check for shares').click();
+  await page.getByText('Nothing received yet').waitFor();
+  if (process.env.TF_SHARE_PREVIEW) {
+    for (const width of [1200,320,390]) {
+      await page.setViewportSize({width,height:760});
+      await page.evaluate(dark=>document.documentElement.classList.toggle('dark',dark),width===390);
+      const panel = page.locator('.sharing');
+      assert.ok(await panel.evaluate(node=>node.scrollWidth<=node.clientWidth));
+      await panel.screenshot({path:process.env.TF_SHARE_PREVIEW+'inbox'+width+'.png', animations:'disabled'});
+    }
+    await page.evaluate(()=>document.documentElement.classList.remove('dark'));
+    await page.setViewportSize({width:1280,height:800});
+  }
+  await button('Sent').click();
+  await page.getByText('Nothing shared yet').waitFor();
+  await button('Start sharing').click();
+  await button('Date range').click();
+  assert.equal(await page.locator('.sharing input[type=date]').count(), 2);
+  await button('Date range').click();
+  await button('Latest 4').click();
+  await button('Deselect all').click();
+  await page.locator('.share-picker input').first().check();
+  if (process.env.TF_SHARE_PREVIEW) {
+    for (const [width, dark] of [[1280, false], [900, false], [360, true]]) {
+      await page.setViewportSize({width, height: 760});
+      await page.evaluate(value => document.documentElement.classList.toggle('dark', value), dark);
+      const panel = page.locator('.sharing');
+      await panel.getByText('Quick select').waitFor();
+      assert.ok(await panel.evaluate(node => node.scrollWidth <= node.clientWidth));
+      await panel.screenshot({path: process.env.TF_SHARE_PREVIEW + width + '.png', animations:'disabled'});
+    }
+    await page.evaluate(() => document.documentElement.classList.remove('dark'));
+    await page.setViewportSize({width:1280, height:800});
+  }
+  await context.setOffline(true);
+  await page.getByText('Your selection is kept while this page stays open.').waitFor();
+  await context.setOffline(false);
+  await button('Share (1)').click();
+  await page.getByText('Enter a valid email for each recipient.').waitFor();
+  await page.locator('.share-picker input').first().uncheck();
   const recipient = modal.locator('#share-address');
   await recipient.fill('recipient@example.org, extra@example.org');
   await recipient.press('Enter');
@@ -386,14 +396,35 @@ try {
   await modal.getByText('Revoke access').click();
   await modal.getByText('Nothing shared yet').waitFor();
   assert.equal(outgoing,undefined);
+  await page.evaluate(()=>{
+    window.shareMotion=[];
+    document.addEventListener('animationstart',e=>window.shareMotion.push(e.animationName));
+  });
   await page.goBack();
   await page.locator('.transaction-line').first().waitFor();
+  await page.waitForFunction(()=>window.shareMotion.includes('share-close') && !document.documentElement.dataset.share);
+  assert.equal(await page.evaluate(()=>document.activeElement.className),'share-trigger');
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await page.locator('.share-dot').waitFor();
   await page.locator('.share-trigger').click();
   await modal.getByText('From sender@example.org').waitFor();
+  await page.waitForFunction(()=>window.shareMotion.includes('share-open') && !document.documentElement.dataset.share);
+  if (process.env.TF_MOTION_PREVIEW) {
+    const frame = async name => {
+      await page.waitForFunction(()=>document.getAnimations().some(a=>/^share-/.test(a.animationName)));
+      for (const t of [90,190]) {
+        await page.evaluate(t=>document.getAnimations().forEach(a=>{if(/^share-/.test(a.animationName)){a.pause();a.currentTime=t}}),t);
+        await page.screenshot({path:process.env.TF_MOTION_PREVIEW+name+t+'.png',animations:'allow'});
+      }
+      await page.evaluate(()=>document.getAnimations().forEach(a=>{if(/^share-/.test(a.animationName))a.finish()}));
+      await page.waitForFunction(()=>!document.documentElement.dataset.share);
+    };
+    await page.evaluate(()=>{history.back()}); await frame('close');
+    await page.evaluate(()=>{document.querySelector('.share-trigger').click()}); await frame('open');
+  }
   await page.locator('.share-dot').waitFor({state:'detached'});
   await modal.getByText('Back to transactions').click();
+  await modal.waitFor({state:'detached'});
   assert.equal(await page.locator('.transaction-line').count(),1);
   console.log('Cloud share selection, revoke, inbox and badge passed.');
   await context.setOffline(true);
@@ -660,7 +691,39 @@ try {
   await page.locator('.space-row').filter({hasText:'Trip'}).waitFor();
   assert.equal(spaces.length,1);
   assert.equal(transfers,afterSync);
+  // Hold the entries back so the switch and the skeleton can be checked.
+  let release;
+  const held=new Promise(done=>release=done);
+  const hold=async route=>{await held;await route.fallback()};
+  await page.route('**/rest/v1/space_transactions?*',hold);
+  await page.evaluate(()=>{
+    window.spaceMotion=[];
+    document.addEventListener('animationstart',e=>window.spaceMotion.push(e.pseudoElement||e.animationName));
+  });
+  const shot=async name=>{if(process.env.TF_MOTION_PREVIEW)await page.screenshot({path:process.env.TF_MOTION_PREVIEW+name+'.png',animations:'allow'})};
   await page.locator('.space-row').filter({hasText:'Trip'}).click();
+  if(process.env.TF_MOTION_PREVIEW){
+    const moving=()=>document.getAnimations().filter(a=>a.effect.pseudoElement?.startsWith('::view-transition'));
+    await page.waitForFunction(()=>document.getAnimations().some(a=>a.effect.pseudoElement==='::view-transition-group(space-name)'));
+    for(const t of [60,170]){
+      await page.evaluate(`(${moving})().forEach(a=>{a.pause();a.currentTime=${t}})`);
+      await shot('space'+t);
+    }
+    await page.evaluate(`(${moving})().forEach(a=>a.play())`);
+  }
+  await page.waitForFunction(()=>window.spaceMotion.some(n=>n.includes('space-name')) && !document.documentElement.dataset.space);
+  await page.locator('.sb-skeleton').waitFor();
+  await page.locator('.sb-identity .sp-icon').waitFor();
+  assert.equal(await page.locator('.sb-identity h2').innerText(),'Trip');
+  await shot('skeleton');
+  const cardTop=()=>page.locator('.sb-activity').evaluate(el=>Math.round(el.getBoundingClientRect().top));
+  const before=await cardTop();
+  release();
+  await page.locator('.sb-panel').waitFor();
+  await shot('arrived');
+  assert.equal(await page.locator('.sb-skeleton').count(),0);
+  assert.ok(Math.abs(await cardTop()-before)<=2,'content replaces the skeleton without a jump: '+before+' to '+await cardTop());
+  await page.unroute('**/rest/v1/space_transactions?*',hold);
   assert.equal(await page.locator('header .space-trigger').innerText(),'Trip');
   await button('Add expense').click();
   await page.getByLabel('Amount',{exact:true}).fill('15.01');
@@ -811,7 +874,7 @@ try {
   await removal.waitFor({state:'detached'});
   assert.equal(removed,1);
   await button('Back to overview').click();
-  await page.locator('.sb-summary').waitFor();
+  await page.locator('.sb-panel .sb-summary').waitFor();
   await openPersonal();
   spaces.push({id:'home',kind:'family',name:'Home',owner_id:'new-user',space_members:[]});
   await button('Spaces, Personal').click();

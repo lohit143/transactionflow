@@ -30,6 +30,11 @@ export function CloudAccount({ account, onSync, unified, onConnected, signIn }: 
   const [open, setOpen] = useState(false)
   const sync = useManualOrAutoSync(account, onSync)
   const saved = credentials(account.id)
+  useEffect(() => {
+    const show = () => setOpen(true)
+    window.addEventListener('tf-open-sync', show)
+    return () => window.removeEventListener('tf-open-sync', show)
+  }, [])
   return <>
     <div className="sync-tools">
       {saved && <button className="relative" aria-label="Sync transactions" aria-describedby="incoming-status"
@@ -241,7 +246,7 @@ function Panel({ owner, onClose, sync, unified, signIn }: { signIn?: () => void;
           </label>
           <details className="sync-help">
             <summary>How sync works <ChevronDown size={15}/></summary>
-            <p>The first sync pairs these accounts in this browser. Sync includes filtered entries. Shared copies stay local.</p>
+            <p>The first sync pairs these accounts in this browser. Sync includes filtered entries. Shared copies are not synced.</p>
             <p>This browser remembers your auto sync setting. Disconnecting ends this tab’s session and keeps the pairing and saved data.</p>
           </details>
           <button className="share-action" disabled={!connected || !online || sync.running} onClick={() => sync.run()}>

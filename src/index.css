@@ -878,6 +878,29 @@ body:has(.new-dialog[open]) { overflow: hidden; }
   to { clip-path: circle(var(--theme-radius) at var(--theme-origin)); }
 }
 
+/* The share screen opens from its header icon and closes back into it. */
+:root[data-share] .flow > header { view-transition-name: app-header; }
+:root[data-share]::view-transition-group(app-header) { animation: none; z-index: 2; }
+:root[data-share]::view-transition-old(app-header) { display: none; }
+:root[data-share]::view-transition-new(app-header) { animation: none; }
+:root[data-share]::view-transition-old(root), :root[data-share]::view-transition-new(root) {
+  animation: none;
+  overflow: clip;
+  transform-origin: var(--share-origin);
+}
+:root[data-share=opening]::view-transition-new(root) { animation: share-open 420ms cubic-bezier(.3, .6, .2, 1) both; }
+:root[data-share=closing]::view-transition-old(root) { z-index: 1; animation: share-close 280ms cubic-bezier(.4, 0, .6, 1) both; }
+@keyframes share-open {
+  from { transform: scale(.04); opacity: 0; border-radius: 48px; }
+  18% { opacity: 1; }
+  to { transform: none; opacity: 1; border-radius: 0; }
+}
+@keyframes share-close {
+  from { transform: none; opacity: 1; border-radius: 0; }
+  82% { opacity: 1; }
+  to { transform: scale(.04); opacity: 0; border-radius: 48px; }
+}
+
 .flow header .account-switch {
   display: block;
   width: auto;
@@ -909,12 +932,7 @@ body:has(.new-dialog[open]) { overflow: hidden; }
 .share-email-icon { position: absolute; left: 10px; top: calc(50% + 3px); transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .share-email-trailing { position: absolute; right: 10px; top: calc(50% + 3px); transform: translateY(-50%); color: var(--muted); display: inline-flex; align-items: center; }
 .share-email-trailing:hover { color: inherit; }
-.share-email-spin { animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.share-email-dropdown { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30; max-height: 160px; overflow-y: auto; background: var(--paper); border: 1px solid var(--control-line); border-radius: 8px; box-shadow: 0 10px 25px #102d5024; padding: 4px; display: grid; gap: 2px; }
-.share-email-dropdown button { text-align: left; padding: 7px 10px; border-radius: 6px; font-size: 13px; }
-.share-email-dropdown button:hover, .share-email-dropdown button[aria-selected=true] { background: var(--bg); color: #215dcc; font-weight: 600; }
-.share-email-status { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 12px; color: var(--muted); }
 .share-date-range { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .share-presets { display: flex; flex-wrap: wrap; gap: 6px; }
 .share-presets button { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--control-line); background: var(--paper); font-size: 12px; font-weight: 600; transition: background .15s, border-color .15s; }
@@ -1109,7 +1127,7 @@ body:has(.new-dialog[open]) { overflow: hidden; }
 }
 .sharing .share-tabs button { color: var(--muted); border-radius: 0; border-bottom: 2px solid transparent; }
 .sharing .share-tabs button[aria-pressed=true] { color: var(--share-blue); box-shadow: none; border-color: currentColor; }
-.sharing .share-tabs button:hover, .share-content .share-picker-actions button, .sharing .share-email-dropdown button:is(:hover,[aria-selected=true]) { color: var(--share-blue); }
+.sharing .share-tabs button:hover, .share-content .share-picker-actions button { color: var(--share-blue); }
 .share-email-wrap > label, .share-picker-header strong { font-weight: 650; font-size: 14px; }
 .share-email-wrap { padding-bottom: 4px; }
 .share-picker-actions { flex-wrap: wrap; justify-content: end; align-items: center; }
@@ -1243,15 +1261,11 @@ body:has(.new-dialog[open]) { overflow: hidden; }
 
 /* Sharing workspace */
 .share-page { padding-bottom: 48px; }
-.return-ledger,.share-switch,.share-switch button,.share-title,.share-search,.share-privacy,.share-options summary { display:flex; align-items:center; gap:8px; }
+.return-ledger,.share-title,.share-search,.share-privacy,.share-options summary { display:flex; align-items:center; gap:8px; }
 .return-ledger { color:var(--muted); min-height:34px; font-weight:500; }
 .return-ledger:hover { color:var(--share-blue); }
 .share-title { justify-content:space-between; margin:6px 0 14px; }
 .share-title h2 { font-size:clamp(23px,3vw,28px); letter-spacing:-.045em; font-weight:650; outline:none!important; }
-.share-switch { background:var(--paper); border:1px solid var(--line); padding:4px; border-radius:12px; gap:3px; }
-.share-switch button { border-radius:8px; font-weight:600; min-height:34px; padding:0 14px; justify-content:center; }
-.share-switch button:disabled { opacity:.55; }
-.share-switch button[aria-pressed=true] { background:color-mix(in srgb,var(--share-blue) 11%,var(--paper)); color:var(--share-blue); }
 .share-page .share-tabs { display:flex; gap:20px; }
 .share-page .share-tabs button { min-height:44px; padding:0 8px; font-size:14px; }
 .share-page .share-content { padding:22px 0; }
@@ -1308,7 +1322,7 @@ body:has(.new-dialog[open]) { overflow: hidden; }
 }
 @media(max-width:700px) {
   .share-title { align-items:stretch; flex-direction:column; gap:14px; margin-bottom:8px; }
-  .share-switch button,.share-page .share-tabs button { flex:1; padding:0; min-height:40px; }
+  .share-page .share-tabs button { flex:1; padding:0; min-height:40px; }
   .share-page .share-tabs { gap:4px; }
   .share-page .share-content { padding:14px 0; }
   .share-source { padding:12px 12px 0; gap:12px; }

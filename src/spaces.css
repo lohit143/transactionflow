@@ -485,3 +485,44 @@ label.copy-personal { cursor:pointer; min-height:40px; font-weight:600; }
 .category-box li small { margin-left:8px; color:var(--muted); font-size:12px; font-weight:400; }
 .fields .category-other { margin-top:8px; }
 @media(max-width:760px) { .category-box li { min-height:44px; } }
+
+/* Switching: the chosen option becomes the header while the rest cross-fades. */
+:root[data-space]::view-transition-old(root),:root[data-space]::view-transition-new(root) { mix-blend-mode:plus-lighter; }
+:root[data-space]::view-transition-old(root) { animation:space-out 260ms ease both; }
+:root[data-space]::view-transition-new(root) { animation:space-in 260ms ease both; }
+:root[data-space]::view-transition-group(space-icon),:root[data-space]::view-transition-group(space-name) {
+  animation-duration:460ms; animation-timing-function:cubic-bezier(.3,.7,.2,1); z-index:2;
+}
+:root[data-space]::view-transition-old(space-name),:root[data-space]::view-transition-new(space-name),
+:root[data-space]::view-transition-old(space-icon),:root[data-space]::view-transition-new(space-icon) { animation-duration:260ms; }
+@keyframes space-out { to { opacity:0; } }
+@keyframes space-in { from { opacity:0; } }
+
+/* Loading: real cards with placeholders only where the data goes. */
+.bone { display:block; flex:none; position:relative; overflow:hidden; max-width:100%; border-radius:6px; background:color-mix(in srgb,var(--muted) 17%,var(--paper)); }
+.bone.round { border-radius:50%; }
+.sb-summary .bone { background:#ffffff26; }
+.bone-actions .bone { border-radius:12px; background:color-mix(in srgb,var(--muted) 14%,var(--paper)); }
+.sb-skeleton { display:grid; gap:16px; }
+.sb-summary .bone-text { display:inline-block; font-weight:inherit; width:fit-content; vertical-align:top; color:transparent; user-select:none; clip-path:inset(14% 0 round 6px); }
+.sb .sb-skeleton button:disabled { opacity:1; cursor:default; }
+.sb-skeleton .sb-day h4 .bone { margin-block:4px; }
+.bone-row { display:flex; align-items:center; gap:12px; padding:15px 8px; min-height:71px; }
+.sb-skeleton .bone-row+.bone-row { border-top:1px solid var(--line); }
+.sb-side .bone-row { padding:12px 0; min-height:60px; border-top:1px solid var(--line); }
+.bone-row>span { flex:1; min-width:0; display:grid; gap:9px; }
+.bone-category { padding-block:8px; }
+.bone-category>span { display:flex; justify-content:space-between; margin-bottom:9px; }
+@media(max-width:760px) { .bone-actions .bone { flex:1 1 0; } }
+@media(prefers-reduced-motion:no-preference) {
+  .bone:after { content:""; position:absolute; inset:0; background:linear-gradient(100deg,transparent 10%,color-mix(in srgb,var(--paper) 60%,transparent) 50%,transparent 90%); animation:skeleton-sweep 1.4s linear infinite; }
+  .sb-summary .bone:after { background:linear-gradient(100deg,transparent 10%,#ffffff2e 50%,transparent 90%); }
+  /* The cards are already in place, so only what is inside them fades in. */
+  .arriving :is(.sb-tools,.sb-actions,.sb-total strong,.sb-summary dd,.sb-card-head small),
+  .arriving .sb-card>:not(.sb-card-head,.sb-day),.arriving .sb-day>* { animation:space-arrive 340ms cubic-bezier(.2,.7,.2,1) backwards; }
+  .arriving .sb-day>:nth-child(2),.arriving .sb-side .sb-card>:nth-child(2) { animation-delay:50ms; }
+  .arriving .sb-day>:nth-child(3),.arriving .sb-side .sb-card>:nth-child(3) { animation-delay:100ms; }
+  .arriving .sb-day>:nth-child(4),.arriving .sb-side .sb-card>:nth-child(4) { animation-delay:150ms; }
+  .arriving .sb-day>:nth-child(n+5),.arriving .sb-side .sb-card>:nth-child(n+5) { animation-delay:200ms; }
+}
+@keyframes space-arrive { from { opacity:0; transform:translateY(7px); } }

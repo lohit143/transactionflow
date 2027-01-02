@@ -17,6 +17,7 @@ import type { Session } from '@supabase/supabase-js';
 import { receiveApproval, confirmOtp, clearRequest, requestEmailCheck, checkVerifiedEmail, listenForEmail, cloudClient, cloudError, remember, clearCloud, connectProfile, credentials, disconnect, redirect } from './cloud';
 import BackupDialog from './BackupDialog';
 import Sharing from './Sharing';
+import { useShareScreen } from './useShareScreen';
 import { Share2, Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, Eye, EyeOff, FileText } from 'lucide-react';
 import { emailError, passwordError, hashPassword, verifyPassword, sessionDigest } from './auth';
 import PasswordStrength from './PasswordStrength';
@@ -895,19 +896,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
   const [allTransactions, setAllTransactions] = useState<Transaction[]>([]);
   const [csvFile, setCsvFile] = useState<File>();
   const [backup, setBackup] = useState(false);
-  const [sharing, setSharing] = useState(location.hash === '#sharing');
-  useEffect(() => {
-    const navigate = () => setSharing(location.hash === '#sharing');
-    window.addEventListener('hashchange', navigate);
-    return () => window.removeEventListener('hashchange', navigate);
-  }, []);
-  function closeSharing() {
-    if (history.state?.fromLedger) history.back();
-    else {
-      history.replaceState(null, '', location.pathname + location.search);
-      setSharing(false);
-    }
-  }
+  const { sharing, openSharing, closeSharing } = useShareScreen();
   const [adding, setAdding] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isDarkMode, setIsDarkMode] = useState(false);
@@ -924,15 +913,15 @@ function Workspace({ onExit }: { onExit: () => void }) {
   const [account, setAccount] = useState<Account>();
   const badge = useShareBadge(account);
   // Kept for this tab only. The key ties it to one account and cloud identity.
-  const [workspace, setWorkspace] = useState<{name:string; id:string; key:string} | undefined>(() => {
+  const [workspace, setWorkspace] = useState<{name:string; id:string; key:string; kind?:'family'|'group'} | undefined>(() => {
     try { return JSON.parse(sessionStorage.getItem(sessionSpace) ?? 'null') ?? undefined } catch { return undefined }
   })
   const spaceUid = useSpaceIdentity(account,badge.uid)
   const scope = account?.id + ':' + spaceUid
   const activeSpace = workspace?.key === scope && spaceUid ? workspace.id : ''
-  const switchSpace = (id:string,name='') => {
-    if(sharing) closeSharing()
-    setWorkspace(id ? {id,name,key:scope} : undefined)
+  const switchSpace = (id:string,name='',kind?:'family'|'group') => {
+    if(sharing) closeSharing(false)
+    setWorkspace(id ? {id,name,kind,key:scope} : undefined)
   }
   const updateSpaceName = useCallback((name:string)=>setWorkspace(w=>w && w.name!==name ? {...w,name} : w),[])
   useEffect(() => {
@@ -1212,11 +1201,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
               <div hidden={!!activeSpace} style={activeSpace ? {display:'none'} : {display:'contents'}}>
               <CloudAccount signIn={handleLogout} account={account} unified={unified} onSync={fetchData} onConnected={() => setCloudNotice('')}/>
               <Tooltip text="Share transactions">
-                <button className="share-trigger" aria-label="Share transactions" aria-pressed={sharing} onClick={() => {
-                  if (sharing) return closeSharing();
-                  history.pushState({fromLedger:true}, '', '#sharing');
-                  setSharing(true);
-                }}><Share2 size={17}/>{badge.unread && <span className="share-dot" title="New cloud shares"/>}</button>
+                <button className="share-trigger" aria-label="Share transactions" aria-pressed={sharing} onClick={() => sharing ? closeSharing() : openSharing()}><Share2 size={17}/>{badge.unread && <span className="share-dot" title="New cloud shares"/>}</button>
               </Tooltip>
               </div>
               <ProfileMenu email={account.email} connected={!!badge.uid} dark={isDarkMode} toggleTheme={toggleDarkMode} logOut={handleLogout}/>
@@ -1229,7 +1214,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
       </div>}
 
       <main className="max-w-6xl mx-auto px-3 sm:px-8 py-3 sm:py-5 space-y-3 sm:space-y-4">
-        {activeSpace ? <SpaceBoard key={scope+activeSpace} spaceName={workspace?.name} sid={activeSpace} onName={updateSpaceName} account={account} uid={spaceUid} select={switchSpace}
+        {activeSpace ? <SpaceBoard key={scope+activeSpace} spaceName={workspace?.name} kind={workspace?.kind} sid={activeSpace} onName={updateSpaceName} account={account} uid={spaceUid} select={switchSpace}
           personalIds={personalIds} addPersonal={addPersonalCopy}/> :
         sharing ? <Sharing key={badge.uid} owner={account} {...badge} transactions={transactions} db={db} onDismiss={closeSharing}/> : <>
         <div className="page-title">

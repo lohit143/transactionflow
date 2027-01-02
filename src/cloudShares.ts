@@ -17,7 +17,7 @@ export async function sendCloud(owner: Account, uid: string, addresses: string[]
   if (error) {
     if (error.message === 'Recipient unavailable') throw new Error('Check that every recipient has a verified account and that you are not on the list. No shares were sent.')
     if (error.message === 'Invalid share') throw new Error('Select fewer entries (up to 500) and try again.')
-    throw new Error('Could not confirm delivery. Check Cloud → Sent before retrying.')
+    throw new Error('Could not confirm delivery. Check Sent before retrying.')
   }
 }
 

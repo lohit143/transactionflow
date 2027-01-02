@@ -5,6 +5,7 @@ import { shareClient } from './cloudShares'
 import SpaceEntry from './SpaceEntry'
 import { useConfirm } from './useConfirm'
 import SpaceDialog from './SpaceDialog'
+import SpaceSkeleton, { ActionBones } from './SpaceSkeleton'
 import SpaceMembers from './SpaceMembers'
 import InviteDialog from './InviteDialog'
 import type { Role } from './spaceRoles'
@@ -57,7 +58,7 @@ function GroupLandscape(){
    <path d="M438 25q9-4 17 0t16 0v16q-9 4-17 0t-16 0Z" fill="#57f1ce"/>
  </svg>
 }
-type Props={spaceName?:string; personalIds:Set<string>; addPersonal:(tx:Transaction)=>Promise<void>; onName:(name:string)=>void; sid:string; uid:string; account:Account; select:(id:string)=>void}
+type Props={spaceName?:string; kind?:'family'|'group'; personalIds:Set<string>; addPersonal:(tx:Transaction)=>Promise<void>; onName:(name:string)=>void; sid:string; uid:string; account:Account; select:(id:string)=>void}
 
 const monthName=(m:string)=>new Date(m+'-01T00:00').toLocaleDateString('en-IN',{month:'short',year:'numeric'})
 const dayName=(d:string)=>d===today()?'Today':new Date(d+'T00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'})
@@ -76,9 +77,17 @@ function zoom(panel:HTMLElement|null,button:HTMLElement|null,closing=false){
    :{duration:380,easing:'cubic-bezier(.2,.8,.2,1)'})
 }
 
-export default function SpaceBoard({spaceName,sid,uid,account,select,onName,personalIds,addPersonal}:Props){
+export default function SpaceBoard({spaceName,kind,sid,uid,account,select,onName,personalIds,addPersonal}:Props){
  const [board,setBoard]=useState<Board>()
  useEffect(()=>{if(board)onName(board.name)},[board,onName])
+ const loaded=!!board
+ const [settled,setSettled]=useState(false)
+ useEffect(()=>{
+   if(!loaded)return
+   // Entrance animations play once, on the first load of this space.
+   const timer=setTimeout(()=>setSettled(true),900)
+   return ()=>clearTimeout(timer)
+ },[loaded])
  const [reload,setReload]=useState(0)
  const [busy,setBusy]=useState(true)
  const [error,setError]=useState('')
@@ -222,7 +231,8 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
    return write(async c=>c.rpc('space_manage',{sid,op,target,level_name}).throwOnError(),op==='leave'||op==='delete')
  }
  const entries=board?.entries.filter(e=>e.occurred_on.startsWith(month))??[]
- const group=board?.group
+ const group=board?board.group:kind==='group'
+ const waiting=!board&&busy&&!offline
  const owner=board?.role==='owner'
  const manager=owner||board?.role==='admin'
  const person=(id:string)=>board?.people.find(p=>p.id===id)?.email??'Former member · '+id.slice(0,8)
@@ -262,12 +272,12 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
  const spentShare=income?Math.round(expense/income*100):0
  const roles:Role[]=owner?['member','viewer','admin']:['member','viewer']
  return <>
-   <section className={group?'sb group-board':'sb family-board'}>
+   <section className={'sb '+(group?'group-board':'family-board')+(loaded&&!settled?' arriving':'')}>
     <div className="sb-head">
      <div className={'sb-identity '+(group?'group':'family')}>
-      {board && <span className="sp-icon" aria-hidden="true">{group?<Users/>:<House/>}</span>}
+      {(board||kind) && <span className="sp-icon" aria-hidden="true">{group?<Users/>:<House/>}</span>}
       <div><h2>{board?.name||spaceName||'Shared space'}</h2>
-       <small>{board ? <>{group?'Group':'Family'} · <span className="capitalize">{board.role}</span>{offline?' · Offline':''}</> : offline?'Offline':'Shared ledger'}</small></div>
+       <small>{board ? <>{group?'Group':'Family'} · <span className="capitalize">{board.role}</span>{offline?' · Offline':''}</> : offline?'Offline':kind?(group?'Group':'Family'):'Shared ledger'}</small></div>
       {board && !offline && <div className="sb-tools">
        {owner && <><button aria-label="Edit space" title="Edit space" disabled={busy} onClick={()=>setDialog('edit')}><Pencil size={17}/></button>
        <button aria-label="Delete space" title="Delete space" className="negative" disabled={busy} onClick={()=>setDialog('delete')}><Trash2 size={17}/></button></>}
@@ -276,6 +286,7 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
          {canAdd?<UserPlus size={18}/>:<Users size={18}/>}{manager&&awaiting.length>0&&<span className="sb-count" aria-hidden="true">{awaiting.length}</span>}</button>
       </div>}
      </div>
+     {waiting && <ActionBones group={group}/>}
      {board && !offline && view!=='members' && <div className="sb-actions" inert={view!=='overview'}>
       {canAdd && <button className="sb-primary" disabled={busy} onClick={()=>setEditing('new')}>
        <Plus size={17}/>{group?'Add expense':'Add entry'}</button>}
@@ -292,7 +303,7 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
       <p>Your Personal transactions still work offline.</p>
       <button onClick={()=>select('')}>Open Personal</button>
     </div>}
-    {!offline && !board && busy && <p role="status">Loading space…</p>}
+    {waiting && <SpaceSkeleton group={group} art={group?<GroupLandscape/>:<FamilyLandscape/>}/>}
     {!offline && !board && !busy && <div className="sb-retry"><button onClick={refresh}>Try again</button><button onClick={()=>select('')}>Open Personal</button></div>}
     {!offline && !!outbox.length && <details className="sb-card"><summary>{outbox.length} pending · Review offline entries</summary>
       {outbox.map(q=><div className="sb-line" key={q.draft.id}><span>{q.draft.note||q.draft.category} · {money(q.draft.amount_paise)}</span>

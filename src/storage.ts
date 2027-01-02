@@ -293,22 +293,6 @@ export function forAccount({ id, email }: Account) {
       });
     },
 
-    async listShareableAccounts(): Promise<string[]> {
-      const items = await run(CONFIG_STORE_NAME, 'readonly', store => {
-        const request = store.getAll();
-        return () => request.result as ConfigItem[];
-      });
-      const emails: string[] = [];
-      for (const item of items) {
-        if (item.key === 'email' && typeof item.value === 'string' && id !== DEFAULT_ACCOUNT) {
-          emails.push(item.value);
-        } else if (item.key.startsWith('account:') && typeof item.value === 'string' && item.value !== id) {
-          emails.push(item.key.slice('account:'.length));
-        }
-      }
-      return emails.sort();
-    },
-
     async share(address: string | string[], selected: Transaction[], fields: ShareField[]) {
       const addresses = Array.isArray(address) ? address : [address];
       const unique = [...new Set(addresses.map(value => value.trim().toLowerCase()))];
