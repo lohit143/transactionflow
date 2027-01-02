@@ -1,6 +1,6 @@
 import { useEffect,useState } from 'react'
 import { forAccount,type Account } from './storage'
-import { autoSpace,flush,queued,scopeFor } from './spaceCache'
+import { flush,queued,scopeFor } from './spaceCache'
 import { shareClient } from './cloudShares'
 
 export function useSpaceIdentity(account:Account|undefined,uid:string){
@@ -18,7 +18,7 @@ export function useSpaceIdentity(account:Account|undefined,uid:string){
    const owner=account
    let running=false
    async function resume(){
-     if(running||!navigator.onLine||!autoSpace(scope))return
+     if(running||!navigator.onLine)return
      running=true
      try{
        if(!(await queued(scope)).length||!active)return

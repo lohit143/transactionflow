@@ -5,30 +5,24 @@ import SpaceBoard from './SpaceBoard';
 import { useSpaceIdentity } from './useSpaceIdentity';
 import { pendingDevice, pairingCode, forgetDevice } from './pairing';
 import EmailCode, { codeLength } from './EmailCode';
-import { displayDate, displayTime } from './ledgerFormat';
+import { displayDate, displayTime, localDay } from './ledgerFormat';
 import React, { useState, useMemo, useLayoutEffect, useEffect, useRef, useCallback, type ReactNode } from 'react';
 
 import { flushSync } from 'react-dom';
-import { useForm, type SubmitHandler } from 'react-hook-form';
+import TransactionForm from './TransactionForm';
 import { v4 as uuidv4 } from 'uuid';
 import { CloudAccount, CloudReturn } from './CloudAccount';
 import type { Session } from '@supabase/supabase-js';
 import { receiveApproval, confirmOtp, clearRequest, requestEmailCheck, checkVerifiedEmail, listenForEmail, cloudClient, cloudError, remember, clearCloud, connectProfile, credentials, disconnect, redirect } from './cloud';
 import BackupDialog from './BackupDialog';
 import Sharing from './Sharing';
-import { Share2, Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, Clock3, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Banknote, Smartphone, Check, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, LogOut, Eye, EyeOff, FileText, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
+import { Share2, Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, LogOut, Eye, EyeOff, FileText } from 'lucide-react';
 import { emailError, passwordError, hashPassword, verifyPassword, sessionDigest } from './auth';
 import PasswordStrength from './PasswordStrength';
 import ImportDialog from './ImportDialog';
 
-import { findAccount, forAccount, createAccount, sessionKey, type Account, type Transaction, type paymentModeType } from './storage';
+import { findAccount, forAccount, createAccount, sessionKey, type Account, type Transaction } from './storage';
 export type { Transaction, TransactionType, paymentModeType } from './storage';
-
-export interface TransactionFormProps {
-  onAddTransaction: (tx: Transaction) => Promise<void>;
-  onDismiss: () => void;
-  counterpartys: string[];
-}
 
 export interface TooltipProps {
   text: string;
@@ -37,17 +31,6 @@ export interface TooltipProps {
 
 export interface SummaryWidgetProps {
   transactions: Transaction[];
-}
-
-export interface FormData {
-  date: string;
-  time: string;
-  amount: number | string; // form input always provides string
-  counterparty: string; // This will be mapped to 'counterparty'
-  remarks: string;
-  refId?: string;
-  type: 'debit' | 'credit';
-  paymentMode: paymentModeType;
 }
 
 export interface Filters {
@@ -95,27 +78,6 @@ const formatDate = (date: string | number | Date) => {
   if (!date) return '';
   const d = new Date(date);
   return d.toISOString().split('T')[0];
-};
-
-function localDay(offset = 0) {
-  const date = new Date();
-  date.setDate(date.getDate() + offset);
-  return [date.getFullYear(), twoDigits(date.getMonth() + 1), twoDigits(date.getDate())].join('-');
-}
-
-function twoDigits(n: number) {
-  return String(n).padStart(2, '0');
-}
-
-
-
-const formatCurrentTime = () => {
-  const now = new Date();
-  return now.toTimeString().slice(0, 5);
-}
-
-const formatCurrency = (amount: number | bigint) => {
-  return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(amount);
 };
 
 // --- Components ---
@@ -196,6 +158,10 @@ function FlowLines() {
   );
 }
 
+const formatCurrency = (amount: number | bigint) => {
+  return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(amount);
+};
+
 function RollingAmount({ value }: { value: number }) {
   const formatted = formatCurrency(value);
   return (
@@ -235,381 +201,6 @@ const SummaryWidget: React.FC<SummaryWidgetProps> = ({ transactions }) => {
       <div><span><Direction debit={false}/>Total credit</span><RollingAmount value={summary.credit}/></div>
       <div><span><Direction debit/>Total debit</span><RollingAmount value={summary.debit}/></div>
     </section>
-  );
-};
-
-const TransactionForm: React.FC<TransactionFormProps> = ({ onAddTransaction, counterpartys, onDismiss }) => {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = dialogRef.current!;
-    dialog.showModal();
-    dialog.querySelector<HTMLInputElement>('#amount')?.focus({ preventScroll: true });
-  }, []);
-
-  const dismiss = async () => {
-    const dialog = dialogRef.current;
-    if (!dialog || dialog.classList.contains('leaving')) return;
-    dialog.classList.add('leaving');
-    await Promise.allSettled(dialog.getAnimations().map(animation => animation.finished));
-    dialog.close();
-    onDismiss();
-  };
-
-  const { register, handleSubmit, watch, setValue, clearErrors, formState: { errors, isSubmitting } } = useForm<FormData>({
-    defaultValues: {
-      date: localDay(),
-      type: 'debit',
-      paymentMode: '',
-      time: formatCurrentTime(),
-      counterparty: '',
-    }
-  });
-
-  const date = watch('date');
-  const [hour, minute] = watch('time').split(':').map(Number);
-  const updateTime = (h: number, m: number) =>
-    setValue('time', twoDigits(h) + ':' + twoDigits(m), { shouldDirty: true });
-
-  const [showExtras, setShowExtras] = useState(false);
-  const [isShaking, setIsShaking] = useState(false);
-  const shakeTimeoutRef = useRef<number | null>(null);
-  const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
-  const [highlightedIndex, setHighlightedIndex] = useState(-1);
-
-  const userInputWrapperRef = useRef<HTMLDivElement>(null);
-  const userDropdownRef = useRef<HTMLDivElement>(null);
-
-  // Watch paymentMode, type, and counterparty to react to changes
-  const paymentMode = watch('paymentMode');
-  const transactionType = watch('type');
-  const counterpartyValue = watch('counterparty') || '';
-
-  const cleanedUsers = Array.from(
-    new Set(counterpartys.map((cp) => cp.trim()).filter(Boolean))
-  );
-  const filteredUsers = cleanedUsers.filter((cp) =>
-    cp.toLowerCase().includes(counterpartyValue.trim().toLowerCase())
-  );
-
-  const userLabel =
-    transactionType === 'debit'
-      ? 'Paid to'
-      : transactionType === 'credit'
-        ? 'Received from'
-        : 'Paid to / Received from';
-
-  useEffect(() => {
-    if (!isUserDropdownOpen) return;
-
-    const handleClickOutside = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (
-        userInputWrapperRef.current?.contains(target) ||
-        userDropdownRef.current?.contains(target)
-      ) {
-        return;
-      }
-      setIsUserDropdownOpen(false);
-      setHighlightedIndex(-1);
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-
-    return () => {
-
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [isUserDropdownOpen]);
-
-  useEffect(() => {
-    clearErrors('refId');
-  }, [clearErrors]);
-
-  useEffect(() => {
-    return () => {
-      if (shakeTimeoutRef.current) {
-        window.clearTimeout(shakeTimeoutRef.current);
-      }
-    };
-  }, []);
-
-  const triggerShake = () => {
-    if (shakeTimeoutRef.current) {
-      window.clearTimeout(shakeTimeoutRef.current);
-    }
-    setIsShaking(false);
-    requestAnimationFrame(() => {
-      setIsShaking(true);
-      shakeTimeoutRef.current = window.setTimeout(() => {
-        setIsShaking(false);
-      }, 450);
-    });
-  };
-
-  const getInputClass = (hasError: boolean) =>
-    `w-full px-2.5 py-1.5 text-sm rounded-lg text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 border focus:outline-none focus:ring-0 transition-colors ${
-      hasError
-        ? 'border-red-500 dark:border-red-500 focus:border-red-500 focus:ring-red-500 bg-red-50/40 dark:bg-red-950/20'
-        : 'bg-transparent border-gray-300 dark:border-gray-600 focus:border-indigo-500 focus:ring-indigo-500'
-    } ${hasError && isShaking ? 'animate-shake' : ''}`;
-
-  const renderRadioGroup = (
-    name: 'type',
-    selectedValue: string,
-    requiredMessage: string,
-    options: { value: string; label: string }[],
-    errorMessage?: string
-  ) => (
-    <div className="choices">
-      {options.map(({value, label}) => {
-        const Icon = {debit: ArrowUpRight, credit: ArrowDownLeft, cash: Banknote, online: Smartphone}[value] ?? Wallet;
-        return (
-          <label key={value} className={selectedValue === value ? 'chosen' : ''}>
-            <input className="sr-only" type="radio" value={value} {...register(name, { required: requiredMessage })}/>
-            <Icon size={18}/>{label}
-          </label>
-        );
-      })}
-      {errorMessage && <p role="alert">{errorMessage}</p>}
-    </div>
-  );
-
-  const counterpartyField = register('counterparty');
-
-  const [notice, setNotice] = useState('');
-  const onSubmit: SubmitHandler<FormData> = async (data) => {
-    const newTransaction: Transaction = {
-      uuid: uuidv4(),
-      date: data.date,
-      time: data.time,
-      amount: typeof data.amount === 'string' ? parseFloat(data.amount) : data.amount,
-      type: data.type,
-      paymentMode: data.paymentMode,
-      counterparty: data.counterparty?.trim() || '',
-      remarks: data.remarks?.trim() || '',
-      refId: data.refId?.trim() || undefined,
-    };
-
-    try {
-      await onAddTransaction(newTransaction);
-
-      setIsUserDropdownOpen(false);
-    } catch {
-      setNotice('Could not save. Please try again.');
-      return;
-    }
-
-    await dismiss();
-  };
-
-  return (
-    <dialog ref={dialogRef} className="new-dialog" aria-labelledby="new-heading"
-      onCancel={event => { event.preventDefault(); if (!isSubmitting) dismiss(); }}
-      onClick={event => {
-        if (event.target === event.currentTarget && !isSubmitting) dismiss();
-      }}>
-      <div className="dialog-heading">
-        <h2 id="new-heading">New transaction</h2>
-        <button type="button" aria-label="Close dialog" disabled={isSubmitting} onClick={dismiss}><X size={20}/></button>
-      </div>
-    <form className="transaction-form" onSubmit={handleSubmit(onSubmit, triggerShake)}
-      onChange={() => setNotice('')} noValidate>
-      <div className="fields essentials">
-        <div>
-          <label htmlFor="amount">Amount</label>
-          <div className="money-field">
-            <span aria-hidden="true">₹</span>
-            <input id="amount" inputMode="decimal" aria-invalid={!!errors.amount}
-              aria-describedby={errors.amount ? 'amount-error' : undefined}
-                type="number"
-                step="0.01"
-                {...register('amount', {
-                  required: 'Amount is required',
-                  valueAsNumber: true,
-                  validate: (value) => {
-                    const num = Number(value);
-                    if (Number.isNaN(num)) return 'Amount is required';
-                    if (num <= 0) return 'Amount must be greater than 0';
-                    return true;
-                  },
-                })}
-                placeholder="0.00"
-                className={getInputClass(Boolean(errors.amount))}
-              />
-          </div>
-          {errors.amount && <p id="amount-error" role="alert">{errors.amount.message}</p>}
-        </div>
-        <fieldset>
-          <legend>Transaction type</legend>
-              {renderRadioGroup(
-                'type',
-                transactionType,
-                'Transaction type is required',
-                [
-                  { value: 'debit', label: 'Debit' },
-                  { value: 'credit', label: 'Credit' },
-                ],
-                errors.type?.message
-              )}
-        </fieldset>
-        <div className="date-time">
-          <div>
-            <div className="picker-title">
-              <label htmlFor="date">Date</label>
-              {[0, -1].map(offset => (
-                <button key={offset} type="button" aria-pressed={date === localDay(offset)}
-                  onClick={() => setValue('date', localDay(offset), { shouldDirty: true, shouldValidate: true })}>
-                  {offset === 0 ? 'Today' : 'Yesterday'}
-                </button>
-              ))}
-            </div>
-            <div className="date-box">
-              <CalendarDays size={18} aria-hidden="true"/>
-              <input id="date" type="date" {...register('date', { required: 'Date is required' })}
-                aria-invalid={!!errors.date} className={getInputClass(Boolean(errors.date))}
-                onClick={event => event.currentTarget.showPicker?.()}/>
-            </div>
-            {errors.date && <p role="alert">{errors.date.message}</p>}
-          </div>
-          <div>
-            <div className="picker-title">
-              <label htmlFor="time">Time</label>
-              <button type="button" onClick={() => setValue('time', formatCurrentTime(), { shouldDirty: true })}>Now</button>
-            </div>
-            <div className="clock-box" role="group" aria-label="Transaction time">
-              <Clock3 size={18} aria-hidden="true"/>
-              <select id="time" aria-label="Hour" value={hour % 12 || 12}
-                onChange={e => updateTime(Number(e.target.value) % 12 + (hour >= 12 ? 12 : 0), minute)}>
-                {Array.from({length: 12}, (_, i) => <option key={i} value={i + 1}>{twoDigits(i + 1)}</option>)}
-              </select>
-              <span>:</span>
-              <select aria-label="Minute" value={minute} onChange={e => updateTime(hour, Number(e.target.value))}>
-                {Array.from({length: 60}, (_, i) => <option key={i} value={i}>{twoDigits(i)}</option>)}
-              </select>
-              {['AM', 'PM'].map((period, i) => (
-                <button key={period} type="button" aria-pressed={Math.floor(hour / 12) === i}
-                  onClick={() => updateTime(hour % 12 + i * 12, minute)}>{period}</button>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-      <button type="button" className="extras-toggle" aria-expanded={showExtras} aria-controls="optional-fields"
-        onClick={() => setShowExtras(open => !open)}>
-        Optional details <ChevronDown size={16}/>
-      </button>
-      <div id="optional-fields" className="fields extra">
-        <fieldset>
-          <legend>Payment mode <small>(optional)</small></legend>
-          <div className="choices">
-            {(['cash', 'online'] as const).map(mode => (
-              <button key={mode} type="button" aria-pressed={paymentMode === mode}
-                className={paymentMode === mode ? 'chosen' : ''}
-                onClick={() => setValue('paymentMode', paymentMode === mode ? '' : mode, { shouldDirty: true })}>
-                {mode === 'cash' ? <><Banknote size={18}/>Cash</> : <><Smartphone size={18}/>Online</>}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-        <div>
-          <label htmlFor="party">{userLabel} <small>(optional)</small></label>
-            <div ref={userInputWrapperRef} className="relative">
-              <Search className="w-3.5 h-3.5 text-gray-400 dark:text-gray-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id="party" type="text"
-                autoComplete="off"
-                {...counterpartyField}
-                onFocus={() => {
-
-                  setIsUserDropdownOpen(true);
-                  setHighlightedIndex(-1);
-                }}
-                onChange={(e) => {
-                  counterpartyField.onChange(e);
-
-                  setIsUserDropdownOpen(true);
-                  setHighlightedIndex(-1);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Tab") setIsUserDropdownOpen(false);
-                  if (!isUserDropdownOpen || filteredUsers.length === 0) return;
-                  if (e.key === 'ArrowDown') {
-                    e.preventDefault();
-                    setHighlightedIndex((prev) => (prev + 1) % filteredUsers.length);
-                  } else if (e.key === 'ArrowUp') {
-                    e.preventDefault();
-                    setHighlightedIndex((prev) => (prev <= 0 ? filteredUsers.length - 1 : prev - 1));
-                  } else if (e.key === 'Enter' && highlightedIndex >= 0) {
-                    e.preventDefault();
-                    setValue('counterparty', filteredUsers[highlightedIndex], { shouldDirty: true });
-                    setIsUserDropdownOpen(false);
-                    setHighlightedIndex(-1);
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    setIsUserDropdownOpen(false);
-                    setHighlightedIndex(-1);
-                  }
-                }}
-                placeholder="Search or enter a name"
-                className={`${getInputClass(false)} pl-8 pr-8`}
-              />
-              {counterpartyValue && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setValue('counterparty', '', { shouldDirty: true });
-                    setHighlightedIndex(-1);
-                  }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-                  aria-label="Clear user"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-
-            {isUserDropdownOpen &&
-              filteredUsers.length > 0 &&
-              (
-                <div ref={userDropdownRef}
-                  className="absolute inset-x-0 top-full mt-1 z-10 max-h-40 overflow-y-auto bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl py-1">
-                  {filteredUsers.map((user, idx) => (
-                    <button
-                      key={user}
-                      type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        setValue('counterparty', user, { shouldDirty: true });
-                        setIsUserDropdownOpen(false);
-                        setHighlightedIndex(-1);
-                      }}
-                      className={`w-full text-left px-3 py-1.5 text-sm transition-colors ${
-                        idx === highlightedIndex || counterpartyValue === user
-                          ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-medium'
-                          : 'text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/70'
-                      }`}
-                    >
-                      {user}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        <div>
-          <label htmlFor="reference">Reference ID <small>(optional)</small></label>
-          <input id="reference" {...register('refId')} placeholder="e.g. INV-12345" className={getInputClass(false)}/>
-        </div>
-        <div>
-          <label htmlFor="remarks">Remarks <small>(optional)</small></label>
-          <textarea id="remarks" rows={2} {...register('remarks')} placeholder="What was this transaction for?" className={getInputClass(false)}/>
-        </div>
-      </div>
-      <footer>
-        <span role="status">{notice}</span>
-        <button type="submit" disabled={isSubmitting}><Check size={18}/>{isSubmitting ? 'Saving…' : 'Save transaction'}</button>
-      </footer>
-    </form>
-    </dialog>
   );
 };
 
@@ -1295,6 +886,8 @@ export default function App() {
   return <Workspace key={generation} onExit={() => reset(value => value + 1)} />;
 }
 
+const sessionSpace = 'transactionFlow.space';
+
 function Workspace({ onExit }: { onExit: () => void }) {
 
   const [allTransactions, setAllTransactions] = useState<Transaction[]>([]);
@@ -1328,7 +921,10 @@ function Workspace({ onExit }: { onExit: () => void }) {
   // Authentication State
   const [account, setAccount] = useState<Account>();
   const badge = useShareBadge(account);
-  const [workspace, setWorkspace] = useState<{name:string; id:string; key:string}>()
+  // Kept for this tab only. The key ties it to one account and cloud identity.
+  const [workspace, setWorkspace] = useState<{name:string; id:string; key:string} | undefined>(() => {
+    try { return JSON.parse(sessionStorage.getItem(sessionSpace) ?? 'null') ?? undefined } catch { return undefined }
+  })
   const spaceUid = useSpaceIdentity(account,badge.uid)
   const scope = account?.id + ':' + spaceUid
   const activeSpace = workspace?.key === scope && spaceUid ? workspace.id : ''
@@ -1337,7 +933,10 @@ function Workspace({ onExit }: { onExit: () => void }) {
     setWorkspace(id ? {id,name,key:scope} : undefined)
   }
   const updateSpaceName = useCallback((name:string)=>setWorkspace(w=>w && w.name!==name ? {...w,name} : w),[])
-  useEffect(() => { setWorkspace(undefined) }, [scope])
+  useEffect(() => {
+    if (workspace) sessionStorage.setItem(sessionSpace, JSON.stringify(workspace));
+    else sessionStorage.removeItem(sessionSpace);
+  }, [workspace])
   const [cloudNotice, setCloudNotice] = useState('');
   const [unified, setUnified] = useState(false);
   const db = useMemo(() => account && forAccount(account), [account]);
@@ -1464,6 +1063,17 @@ function Workspace({ onExit }: { onExit: () => void }) {
     await fetchData();
   };
 
+  const personalIds = useMemo(() => new Set(allTransactions.map(tx => tx.uuid)), [allTransactions]);
+  const addPersonalCopy = async (copy: Transaction) => {
+    if (!db) throw new Error('No local account');
+    // Keep an existing copy and any edits made to it. Importing also revives a deleted one.
+    if (!(await db.getAllTransactions()).some(tx => tx.uuid === copy.uuid)) {
+      await db.importTransactions([copy]);
+      window.dispatchEvent(new Event('ledger-change'));
+    }
+    await fetchData();
+  };
+
   const handleDeleteCompleted = (deletedUuid: string) => {
     window.dispatchEvent(new Event('ledger-change'));
     setAllTransactions(prev => prev.filter(tx => tx.uuid !== deletedUuid));
@@ -1524,6 +1134,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
     if (account) disconnect(account.id);
     sessionStorage.removeItem(sessionKey);
     sessionStorage.removeItem(sessionEmail);
+    sessionStorage.removeItem(sessionSpace);
     onExit();
   };
 
@@ -1630,7 +1241,8 @@ function Workspace({ onExit }: { onExit: () => void }) {
       </div>}
 
       <main className="max-w-6xl mx-auto px-3 sm:px-8 py-3 sm:py-5 space-y-3 sm:space-y-4">
-        {activeSpace ? <SpaceBoard key={scope+activeSpace} sid={activeSpace} onName={updateSpaceName} account={account} uid={spaceUid} select={switchSpace}/> :
+        {activeSpace ? <SpaceBoard key={scope+activeSpace} spaceName={workspace?.name} sid={activeSpace} onName={updateSpaceName} account={account} uid={spaceUid} select={switchSpace}
+          personalIds={personalIds} addPersonal={addPersonalCopy}/> :
         sharing ? <Sharing key={badge.uid} owner={account} {...badge} transactions={transactions} db={db} onDismiss={closeSharing}/> : <>
         <div className="page-title">
           <h2>Transactions</h2>

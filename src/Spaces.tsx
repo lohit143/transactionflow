@@ -4,7 +4,7 @@ import SpaceArt from './SpaceArt'
 import { shareClient } from './cloudShares'
 import type { Account } from './storage'
 import './spaces.css'
-import { forgetBoard, queued, scopeFor, snapshots } from './spaceCache'
+import { queued, scopeFor } from './spaceCache'
 
 type Props = { account: Account; uid: string; currentName?:string; select:(id:string,name?:string)=>void; current?:string }
 type Space = {
@@ -62,9 +62,9 @@ export default function Spaces(props: Props) {
       aria-label={'Spaces, '+label} aria-controls={open?'space-directory':undefined}
       aria-expanded={open} onClick={()=>{setOpen(!open);setAlert(false)}}>
       <Layers3 size={13}/><span className="sp-name">{label}</span><ChevronDown size={14}/>
-      {alert && <span className="space-dot" title="Space updates or pending sync"/>}
+      {alert && <span className="space-dot" title="Space updates"/>}
     </button>
-    {open && <Directory {...props} close={close}/>}
+    {open && <><div className="space-backdrop" onClick={close}/><Directory {...props} close={close}/></>}
   </div>
 }
 
@@ -81,6 +81,8 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
     } catch { setError('Could not respond. Refresh your invitations.'); setBusy(false) }
   }
   const ref = useRef<HTMLDivElement>(null)
+  // Phones show the directory as a modal. Wider screens keep the dropdown.
+  const [modal]=useState(()=>matchMedia('(max-width:640px)').matches)
   const [items, setItems] = useState<Space[]>([])
   const [kind, setKind] = useState<Space['kind']>('family')
   const [name, setName] = useState('')
@@ -110,9 +112,11 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
   useEffect(()=>{
     if(creating)ref.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus()
     else if(wasCreating.current)start.current?.focus()
+    // Focusing the search field on a phone would open the keyboard over the list.
+    else if(modal)ref.current?.focus()
     else ref.current?.querySelector('input')?.focus()
     wasCreating.current=creating
-  },[creating])
+  },[creating,modal])
 
   useEffect(() => {
     if (!uid) return
@@ -121,27 +125,19 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
       setBusy(true)
       setError('')
       try {
-        const scope=scopeFor(account.id,uid)
         if(!navigator.onLine){
           setInvites([])
-          const saved=await snapshots(scope)
-          if(active){
-            setItems(saved.map(({sid,data})=>({id:sid,name:data.name,kind:data.group?'group':'family',owner_id:'',space_members:[{role:data.role}]})))
-            setNotice('Offline · Showing previously opened spaces on this device.')
-          }
+          if(active){setItems([]);setNotice('You’re offline. Connect to the internet to open your shared spaces.')}
           return
         }
         const client = await shareClient(account, uid)
-        setNotice(previous=>previous.startsWith('Offline')?'':previous)
+        setNotice(previous=>previous.startsWith('You’re offline')?'':previous)
         const {data, error} = await client.from('spaces')
           .select('id,name,kind,owner_id,space_members(role)')
           .eq('space_members.user_id', uid).order('created_at', {ascending:false})
         if (error) throw error
         const inbox = await client.rpc('space_inbox')
         if (inbox.error) throw inbox.error
-        if(data.length<1000)for(const saved of await snapshots(scope)){
-          if(!data.some(s=>s.id===saved.sid))await forgetBoard(scope,saved.sid)
-        }
         if (active) { setItems(data as Space[]); setInvites(inbox.data) }
       } catch {
         if (active) setError(navigator.onLine ? 'Shared spaces are unavailable. Your personal transactions are safe.' : 'Connect to the internet to view shared spaces.')
@@ -180,7 +176,15 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
   const status=busy?'Loading spaces…':notice
   const personal='personal'.includes(query.trim().toLowerCase())
   return <div ref={ref} id="space-directory" className={'space-panel '+(creating?'sp-create':'sp-list')}
+    tabIndex={-1} role={modal?'dialog':undefined} aria-modal={modal||undefined} aria-label={modal?'Spaces':undefined}
     onKeyDown={e=>{
+      if(modal && e.key==='Tab'){
+        const stops=[...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled)')]
+        const edge=e.shiftKey?stops[0]:stops[stops.length-1]
+        if(document.activeElement===edge || document.activeElement===e.currentTarget && e.shiftKey){
+          e.preventDefault();(e.shiftKey?stops[stops.length-1]:stops[0])?.focus()
+        }
+      }
       if(creating && e.key==='Escape'){e.preventDefault();if(!busy)back()}
     }}>
     {creating && <div className="sp-banner">
@@ -219,7 +223,8 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
         <button className="space-primary" disabled={!name.trim()||busy||!online}>{busy?'Creating…':'Create space'}<ArrowRight size={17}/></button>
       </div>
     </form> : <>
-      <div className="sp-search"><Search size={17}/>
+      <div className="sp-title"><h2>Spaces</h2><button aria-label="Close spaces" onClick={close}><X size={18}/></button></div>
+      <div className="sp-search"><Search size={15}/>
         <input type="search" aria-label="Find a space" placeholder="Search spaces" value={query}
           onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{
             const first=ref.current?.querySelector<HTMLButtonElement>('.space-row')
@@ -253,7 +258,7 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
           setId(crypto.randomUUID());setName('');setKind('family');setCreating(true);setNotice('');setQuery('')
         }}><Plus size={18}/>Create space</button> : error ?
         <button onClick={()=>setReload(n=>n+1)}>Try again</button> :
-        <small>{uid?'Connect to the internet to create a space.':'Sign in to Sync to create or join a shared space.'}</small>}
+        <small>{uid?'You can create a space once you reconnect.':'Sign in to Sync to create or join a shared space.'}</small>}
       </div>
     </>}
   </div>

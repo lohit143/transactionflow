@@ -275,7 +275,24 @@ test('Spaces isolate ledgers and enforce membership and immutable attribution', 
   await as(owner)
   await run("insert into space_transactions(space_id,kind,amount_paise,occurred_on) values ('"+id+"','income',1200,current_date)")
   assert.equal((await rows('select * from space_transactions')).length,3)
+  await run('reset role')
+  await run(await readFile('supabase/migrations/20270104000100_space_entry_details.sql','utf8'))
+  await as(owner)
+  const detail=(time,mode)=>run("insert into space_transactions(space_id,kind,amount_paise,occurred_on,occurred_time,payment_mode,counterparty,reference_id) values ('"+id+"','expense',300,current_date,'"+time+"','"+mode+"','Shop','INV-1')")
+  await detail('14:32','online')
+  await assert.rejects(detail('25:00','online'),{code:'23514'})
+  await assert.rejects(detail('14:32','cheque'),{code:'23514'})
+  assert.equal((await rows("update space_transactions set reference_id='INV-2' where counterparty='Shop' returning reference_id"))[0].reference_id,'INV-2')
+  assert.equal((await rows("select distinct occurred_time from space_transactions where counterparty=''"))[0].occurred_time,'')
   assert.equal((await rows('select * from transactions')).length,1)
+})
+
+test('Personal copies use the full family amount and only the group share', async()=>{
+  const {personalCopy}=await import('./src/spaceLedger.ts')
+  const entry={id:'e1',kind:'expense',note:'',category:'Food',occurred_on:'2027-01-02',amount_paise:1501,paid:{a:1501},portions:{a:751,b:750},method:'equal'}
+  assert.equal(personalCopy(entry,false,'b').amount,15.01)
+  assert.deepEqual(personalCopy(entry,true,'b'),{uuid:'e1',date:'2027-01-02',time:'00:00',amount:7.5,type:'debit',paymentMode:'',counterparty:'',remarks:'Food',refId:undefined})
+  assert.equal(personalCopy(entry,true,'c').amount,0)
 })
 
 test('Split methods conserve every paisa', async()=>{

@@ -6,9 +6,7 @@ export type Board={name:string;group:boolean;role:string;people:Person[];pending
 export type Client=Awaited<ReturnType<typeof shareClient>>
 type Draft=Omit<Entry,'author_id'|'revision'>
 export type Queued={scope:string;sid:string;draft:Draft}
-type Snapshot={scope:string;sid:string;data:Board}
 export const scopeFor=(account:string,uid:string)=>JSON.stringify([account,uid])
-export const autoSpace=(scope:string)=>localStorage.getItem('tf.space.auto.'+scope)==='on'
 
 // Dedicated stores keep shared rows out of personal backups and ledger sync.
 let connection:Promise<IDBDatabase>|undefined
@@ -19,7 +17,12 @@ function database(){
      for(const name of ['snapshots','queue'])
        req.result.createObjectStore(name).createIndex('scope','scope')
    }
-   req.onsuccess=()=>resolve(req.result)
+   req.onsuccess=()=>{
+     // Spaces are online only. Drop the shared copies earlier versions kept here,
+     // but keep the queue until its entries reach the server.
+     req.result.transaction('snapshots','readwrite').objectStore('snapshots').clear()
+     resolve(req.result)
+   }
    req.onerror=()=>reject(req.error)
  })
 }
@@ -32,11 +35,7 @@ async function access<T>(store:string,write:boolean,request:(s:IDBObjectStore)=>
    tx.onabort=()=>reject(tx.error)
  })
 }
-export const snapshots=(scope:string)=>access<Snapshot[]>('snapshots',false,s=>s.index('scope').getAll(scope))
-export const cacheBoard=(scope:string,sid:string,data:Board)=>access('snapshots',true,s=>s.put({scope,sid,data},[scope,sid]))
-export const forgetBoard=(scope:string,sid:string)=>access('snapshots',true,s=>s.delete([scope,sid]))
 export const queued=(scope:string)=>access<Queued[]>('queue',false,s=>s.index('scope').getAll(scope))
-export const enqueue=(item:Queued)=>access('queue',true,s=>s.add(item,[item.scope,item.sid,item.draft.id]))
 export const discard=(item:Queued)=>access('queue',true,s=>s.delete([item.scope,item.sid,item.draft.id]))
 
 export async function flush(client:Client,scope:string,uid:string,sid?:string){

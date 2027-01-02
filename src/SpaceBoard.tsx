@@ -1,48 +1,50 @@
 import { useEffect, useState, useRef } from 'react'
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, ChevronDown, House, Plus, RefreshCw, Users } from 'lucide-react'
-import type { Account } from './storage'
+import { ArrowDownLeft, ArrowUpRight, Check, ChevronDown, House, Plus, Users, WifiOff } from 'lucide-react'
+import type { Account, Transaction } from './storage'
 import { shareClient } from './cloudShares'
 import SpaceEntry from './SpaceEntry'
 import SpaceArt from './SpaceArt'
-import { money, today, type Entry } from './spaceLedger'
+import { displayTime } from './ledgerFormat'
+import { money, personalAmount, personalCopy, today, type Entry } from './spaceLedger'
 
-import { autoSpace,cacheBoard,discard,enqueue,flush,forgetBoard,loadBoard,queued,scopeFor,snapshots,type Board,type Client,type Queued } from './spaceCache'
+import { discard,flush,loadBoard,queued,scopeFor,type Board,type Client,type Queued } from './spaceCache'
 import { Reports,Settlement } from './FinancePanels'
-type Props={onName:(name:string)=>void; sid:string; uid:string; account:Account; select:(id:string)=>void}
+type Props={spaceName?:string; personalIds:Set<string>; addPersonal:(tx:Transaction)=>Promise<void>; onName:(name:string)=>void; sid:string; uid:string; account:Account; select:(id:string)=>void}
 
 const monthName=(m:string)=>new Date(m+'-01T00:00').toLocaleDateString('en-IN',{month:'short',year:'numeric'})
 const dayName=(d:string)=>d===today()?'Today':new Date(d+'T00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'})
 const signed=(n:number)=>n>0?'positive':n<0?'negative':'neutral'
 
-export default function SpaceBoard({sid,uid,account,select,onName}:Props){
+export default function SpaceBoard({spaceName,sid,uid,account,select,onName,personalIds,addPersonal}:Props){
  const [board,setBoard]=useState<Board>()
  useEffect(()=>{if(board)onName(board.name)},[board,onName])
  const [reload,setReload]=useState(0)
  const [busy,setBusy]=useState(true)
  const [error,setError]=useState('')
+ const [notice,setNotice]=useState('')
  const [members,setMembers]=useState(false)
  const [editing,setEditing]=useState<Entry|'new'>()
  const [month,setMonth]=useState('')
  const [email,setEmail]=useState('')
  const [role,setRole]=useState('member')
- const [name,setName]=useState('')
+ const [draftName,setName]=useState<string>()
+ const name=draftName??board?.name??''
  const scope=scopeFor(account.id,uid)
- const [auto,setAuto]=useState(()=>autoSpace(scope))
  const [tab,setTab]=useState('overview')
  const [offline,setOffline]=useState(!navigator.onLine)
  const [outbox,setOutbox]=useState<Queued[]>([])
  const [incoming,setIncoming]=useState(false)
- const sending=useRef(false)
+ const quiet=useRef(false)
  const refresh=()=>{setBusy(true);setReload(n=>n+1)}
  useEffect(()=>{
    const changed=(e:Event)=>{
      const detail=(e as CustomEvent).detail
      if(detail.uid===uid&&(!detail.sid||detail.sid===sid))setIncoming(true)
    }
-   const online=()=>{setOffline(false);setIncoming(true)}
-   // Replace any request the lost connection interrupted with the saved copy.
-   const lost=()=>{setOffline(true);setBusy(true);setReload(n=>n+1)}
-   const poll=()=>{if(auto&&navigator.onLine&&!document.hidden)setIncoming(true)}
+   const online=()=>{setOffline(false);setBusy(true);setReload(n=>n+1)}
+   // A new load cancels any request the lost connection interrupted.
+   const lost=()=>{setOffline(true);setReload(n=>n+1)}
+   const poll=()=>{if(navigator.onLine&&!document.hidden)setIncoming(true)}
    const timer=setInterval(poll,60000)
    window.addEventListener('online',online)
    window.addEventListener('offline',lost)
@@ -55,68 +57,82 @@ export default function SpaceBoard({sid,uid,account,select,onName}:Props){
      window.removeEventListener('tf-space-change',changed)
      document.removeEventListener('visibilitychange',poll)
    }
- },[auto,sid,uid])
+ },[sid,uid])
+ // Background updates leave the controls usable. An open form waits until it closes.
  useEffect(()=>{
-   if(!auto||!incoming||busy||editing||offline||members)return
-   setIncoming(false);setBusy(true);setReload(n=>n+1)
- },[auto,incoming,busy,editing,offline,members])
+   if(!incoming||busy||editing||offline)return
+   quiet.current=true
+   setIncoming(false);setReload(n=>n+1)
+ },[incoming,busy,editing,offline])
  useEffect(()=>{
    let active=true
+   const background=quiet.current
+   quiet.current=false
+   if(!navigator.onLine){setOffline(true);setBusy(false);return}
    async function load(){
      setIncoming(false)
-     const local=async()=> (await queued(scope)).filter(q=>q.sid===sid)
-     let data:Board
-     let warning=''
-     if(!navigator.onLine){
-       const saved=(await snapshots(scope)).find(s=>s.sid===sid)
-       if(!saved)throw Error('No offline copy')
-       data=saved.data
-     }else{
-       const client=await shareClient(account,uid)
-       if(sending.current||autoSpace(scope)){
-         if(!await flush(client,scope,uid,sid))warning='Some entries are still pending. Check membership and split participants.'
-       }
-       data=await loadBoard(client,sid,uid)
-       if(active)await cacheBoard(scope,sid,data)
-     }
-     const waiting=await local()
+     const client=await shareClient(account,uid)
+     // Entries saved offline by earlier versions are still waiting on this device.
+     const sent=await flush(client,scope,uid,sid)
+     const data=await loadBoard(client,sid,uid)
+     const waiting=(await queued(scope)).filter(q=>q.sid===sid)
      const drafts=waiting.filter(q=>!data.entries.some(e=>e.id===q.draft.id))
        .map(q=>({...q.draft,author_id:uid,revision:0}))
      if(!active)return
      setOutbox(waiting)
      setBoard({...data,entries:[...drafts,...data.entries]})
-     setName(data.name);setError(warning)
+     setError(sent?'':'Some entries are still pending. Check membership and split participants.')
    }
-   void load().catch(async e=>{
+   void load().catch(e=>{
      if(!active)return
-     if(e.code==='PGRST116'||e.message==='Access lost')await forgetBoard(scope,sid)
-     if(active){setBoard(undefined);setError('Cannot open this space. Check your connection and membership. Sign in online to reconnect.')}
-   }).finally(()=>{if(active){setBusy(false);sending.current=false}})
+     if(!navigator.onLine){setOffline(true);return}
+     if(e.code==='PGRST116'||e.message==='Access lost'){
+       setBoard(undefined)
+       setError('You no longer have access to this space, or it was deleted.')
+     }else setError('We could not get the latest updates. Trying again automatically.')
+   }).finally(()=>{if(active&&!background)setBusy(false)})
    return ()=>{active=false}
  },[account,uid,sid,reload,scope])
- async function saveOffline(draft:Queued['draft']){
-   setBusy(true)
-   try{
-     await enqueue({scope,sid,draft})
-     setEditing(undefined);refresh()
-   }catch{setBusy(false);setError('Could not save this entry offline. Check device storage.')}
- }
- const blocked=busy||offline||!!outbox.length||incoming
+ const blocked=busy||!!outbox.length||incoming
 
  async function write(action:(client:Client)=>Promise<unknown>,exit=false){
-   if(busy)return
+   if(!navigator.onLine)return 'You’re offline. Your details are still here. Reconnect and save again.'
+   if(busy)return 'Still loading. Please try again in a moment.'
    setBusy(true);setError('')
    try {
      await action(await shareClient(account,uid))
-     if(exit){await forgetBoard(scope,sid);select('');return}
-     setEditing(undefined);setEmail('');refresh()
+     if(exit){select('');return}
+     setEmail('');refresh()
    } catch(e){
-     const message=(e as Error).message
-     setError(message==='Recipient unavailable' || (e as {code:string}).code==='23505'
+     const {message,code}=e as {message:string;code?:string}
+     const problem=code==='PGRST204' ? 'The shared database needs its latest update before entries can be saved.'
+       : message==='Recipient unavailable' || code==='23505'
        ? 'Check the account, existing invitations and saved entries before retrying.'
-       : 'Could not confirm the change. Refresh to check access and the latest entries.')
-     setBusy(false)
+       : 'Could not confirm the change. Check your connection and the latest entries, then try again.'
+     setError(problem);setBusy(false)
+     return problem
    }
+ }
+ // The dialog stays open with its values when saving fails, so it shows the reason itself.
+ async function copyToPersonal(entry:Queued['draft']){
+   setNotice('')
+   try{
+     await addPersonal(personalCopy(entry,!!board?.group,uid))
+     setNotice('Added to your personal transactions.')
+   }catch{setNotice('Could not add this entry to Personal. Open it in Activity and try Add to Personal again.')}
+ }
+ async function saveEntry(draft:Queued['draft'],copy:boolean){
+   setNotice('')
+   const entry=editing
+   const problem=await write(async c=>{
+     if(entry==='new'||!entry)return c.from('space_transactions').insert({...draft,space_id:sid}).throwOnError()
+     const {id,...changes}=draft
+     return c.from('space_transactions').update(changes).eq('space_id',sid).eq('id',id)
+       .eq('revision',entry.revision).select('id').single().throwOnError()
+   })
+   if(problem){setError('');throw Error(problem)}
+   // The shared entry is already saved, so a failed copy is reported without retrying it.
+   if(copy)await copyToPersonal(draft)
  }
  function manage(op:string,target='',level_name='member'){
    return write(async c=>c.rpc('space_manage',{sid,op,target,level_name}).throwOnError(),op==='leave'||op==='delete')
@@ -156,42 +172,41 @@ export default function SpaceBoard({sid,uid,account,select,onName}:Props){
  const roles= <><option value="member">Member</option><option value="viewer">Viewer</option>{owner&&<option value="admin">Admin</option>}</>
  return <>
    <section className="sb">
-    <button className="sb-back" onClick={()=>select('')}><ArrowLeft size={15}/>Personal</button>
     <div className="sb-head">
      <div className={'sb-identity '+(group?'group':'family')}>
-      <span className="sp-icon" aria-hidden="true">{group?<Users/>:<House/>}</span>
-      <div><h2>{board?.name??'Shared space'}</h2>
-       <small>{board ? <>{group?'Group':'Family'} · <span className="capitalize">{board.role}</span>{offline?' · Offline copy':' · Shared ledger'}</> : 'Shared ledger'}</small></div>
+      {board && <span className="sp-icon" aria-hidden="true">{group?<Users/>:<House/>}</span>}
+      <div><h2>{board?.name||spaceName||'Shared space'}</h2>
+       <small>{board ? <>{group?'Group':'Family'} · <span className="capitalize">{board.role}</span> · {offline?'Offline':'Updates automatically'}</> : offline?'Offline':'Shared ledger'}</small></div>
      </div>
      <div className="sb-actions">
-      <div className="sb-sync">
-       <button disabled={busy||!!editing||offline} title="Sync space" onClick={()=>{sending.current=true;refresh()}}>
-        <RefreshCw size={16} className={busy?'sb-spin':undefined}/><span>{busy?'Loading…':'Sync space'}</span>{incoming&&<i className="space-dot"/>}</button>
-       <label title="Sync all spaces automatically"><span aria-hidden="true">Auto</span><input type="checkbox" role="switch" aria-label="Auto sync spaces" checked={auto} onChange={e=>{
-         localStorage.setItem('tf.space.auto.'+scope,e.target.checked?'on':'off')
-         setAuto(e.target.checked);if(e.target.checked)setIncoming(true)
-       }}/></label>
-      </div>
-      {canAdd && !editing && !members && tab==='overview' && <button className="sb-primary" disabled={busy} onClick={()=>setEditing('new')}>
+      {canAdd && !offline && !members && tab==='overview' && <button className="sb-primary" disabled={busy} onClick={()=>setEditing('new')}>
        <Plus size={17}/>{group?'Add expense':'Add entry'}</button>}
      </div>
     </div>
-    {error && <p role="alert">{error}</p>}
-    {incoming && !auto && <p role="status">Space updates available. Sync to see the latest balances.</p>}
-    {offline && <p role="status">New entries stay on this device until synced. Go online to edit shared records or manage members.</p>}
-    {!!outbox.length && <details className="sb-card"><summary>{outbox.length} pending · Review offline entries</summary>
+    {error && !offline && <p role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {offline && <div className="sb-card sb-empty" role="status">
+      <WifiOff size={30} aria-hidden="true"/>
+      <strong>You’re offline</strong>
+      <p>Shared spaces need an internet connection so everyone sees the same entries. This space will open again as soon as you reconnect.</p>
+      <p>Your Personal transactions still work offline.</p>
+      <button onClick={()=>select('')}>Open Personal</button>
+    </div>}
+    {!offline && !board && busy && <p role="status">Loading space…</p>}
+    {!offline && !board && !busy && <div className="sb-retry"><button onClick={refresh}>Try again</button><button onClick={()=>select('')}>Open Personal</button></div>}
+    {!offline && !!outbox.length && <details className="sb-card"><summary>{outbox.length} pending · Review offline entries</summary>
       {outbox.map(q=><div className="sb-line" key={q.draft.id}><span>{q.draft.note||q.draft.category} · {money(q.draft.amount_paise)}</span>
        <button disabled={busy} onClick={async()=>{
          if(confirm('Discard this local draft? This does not delete cloud entries.')){await discard(q);refresh()}
        }}>Discard draft</button></div>)}</details>}
-    {board && <>
-     {!editing && <nav className="sb-nav" aria-label="Space sections">
+    {board && !offline && <>
+     <nav className="sb-nav" aria-label="Space sections">
        <button aria-pressed={!members&&tab==='overview'} onClick={()=>{setMembers(false);setTab('overview')}}>Overview</button>
        {group&&<button aria-pressed={!members&&tab==='settle'} onClick={()=>{setMembers(false);setTab('settle')}}>Settle up</button>}
        <button aria-pressed={!members&&tab==='reports'} onClick={()=>{setMembers(false);setTab('reports')}}>Reports</button>
        <button aria-pressed={members} onClick={()=>setMembers(true)}>Members ({board.people.length})</button>
-     </nav>}
-     {members ? <fieldset disabled={busy||offline||!!outbox.length} className="sb-columns">
+     </nav>
+     {members ? <fieldset disabled={busy||!!outbox.length} className="sb-columns">
        <div className="sb-card">
          <h3>Members</h3>
          {board.people.map(p=><div className="sb-line" key={p.id}>
@@ -215,7 +230,7 @@ export default function SpaceBoard({sid,uid,account,select,onName}:Props){
          {board.pending.map(i=><div className="sb-line" key={i.id}><span>{i.email}<small>Pending · {i.role}</small></span>
            <button onClick={()=>manage('cancel',i.id)}>Revoke</button></div>)}
          {owner && <>
-           <form onSubmit={e=>{e.preventDefault();void write(async c=>c.from('spaces').update({name:name.trim()}).eq('id',sid).select('id').single().throwOnError())}}>
+           <form onSubmit={e=>{e.preventDefault();void write(async c=>c.from('spaces').update({name:name.trim()}).eq('id',sid).select('id').single().throwOnError()).then(problem=>{if(!problem)setName(undefined)})}}>
             <label>Space name<input value={name} maxLength={60} onChange={e=>setName(e.target.value)}/></label>
             <button disabled={!name.trim()||name.trim()===board.name}>Rename</button>
            </form>
@@ -225,19 +240,11 @@ export default function SpaceBoard({sid,uid,account,select,onName}:Props){
            }}>Delete space</button>
          </>}
        </div>}
-     </fieldset> : editing ?
-       <SpaceEntry group={board.group} people={board.people} uid={uid} entry={editing==='new'?undefined:editing}
-        busy={busy} close={()=>{setEditing(undefined);setError('')}} save={draft=>editing==='new'&&!navigator.onLine?saveOffline(draft):write(async c=>{
-          if(editing==='new')return c.from('space_transactions').insert({...draft,space_id:sid}).throwOnError()
-          const {id,...changes}=draft
-          return c.from('space_transactions').update(changes).eq('space_id',sid).eq('id',id)
-           .eq('revision',editing.revision).select('id').single().throwOnError()
-        })}/>
-     : tab==='settle' && group ? <Settlement people={board.people} entries={board.entries} person={person} uid={uid}
+ </fieldset> : tab==='settle' && group ? <Settlement people={board.people} entries={board.entries} person={person} uid={uid}
          disabled={blocked} viewer={board.role==='viewer'} payments={board.payments}
          respond={(pid,action,payee,amount)=>write(async c=>c.rpc('space_payment',{sid,pid,action,payee,amount}).throwOnError())}/>
      : tab==='reports' ? <Reports group={board.group} manager={manager} entries={board.entries} person={person}
-         budgets={board.budgets} disabled={busy||offline}
+         budgets={board.budgets} disabled={busy}
          save={(month_start,amount)=>write(async c=>c.rpc('space_budget',{sid,month_start,amount}).throwOnError())}/>
      : <>
        <div className="sb-summary">
@@ -276,19 +283,24 @@ export default function SpaceBoard({sid,uid,account,select,onName}:Props){
              {list.map(e=><details key={e.id}>
                <summary className="sb-line">
                  <i className={'sb-direction '+(e.kind==='income'?'positive':'neutral')}>{e.kind==='income'?<ArrowDownLeft size={17}/>:<ArrowUpRight size={17}/>}</i>
-                 <span>{e.note||e.category}<small>{e.note?e.category+' · ':''}{shortName(e.author_id)}{e.revision?'':' · Pending sync'}</small></span>
+                 <span>{e.note||e.counterparty||e.category}<small>{e.note||e.counterparty?e.category+' · ':''}{shortName(e.author_id)}{e.revision?'':' · Pending sync'}</small></span>
                  <strong className={e.kind==='income'?'positive':undefined}>{e.kind==='income'?'+':'−'}{money(e.amount_paise)}</strong>
                  <ChevronDown size={16} className="sb-chevron"/>
                </summary>
                <div className="sb-detail">
                  <p>{e.category}{group?' · '+e.method+' split':''} · Added by {person(e.author_id)}</p>
+                   {e.counterparty && <p>{e.kind==='income'?'Received from':'Paid to'} {e.counterparty}</p>}
+                   {(e.occurred_time||e.payment_mode) && <p className="first-letter:uppercase">{[e.occurred_time&&displayTime(e.occurred_time),e.payment_mode].filter(Boolean).join(' · ')}</p>}
+                   {e.reference_id && <p>Reference ID {e.reference_id}</p>}
                  {group && Object.entries(e.paid).map(([id,v])=><p key={id}>{person(id)} paid {money(v)}</p>)}
                  {group && Object.entries(e.portions).map(([id,v])=><p key={id}>{person(id)} · Share {money(v)}</p>)}
-                 {(manager||board.role==='member'&&e.author_id===uid) && <div className="sb-row-actions">
-                   <button disabled={busy||offline||!e.revision} onClick={()=>setEditing(e)}>Edit</button>
-                   <button disabled={busy||offline||!e.revision} className="negative" onClick={()=>confirm('Delete this shared entry for everyone?')&&write(async c=>
+                 <div className="sb-row-actions">
+                   {personalIds.has(e.id) ? <small className="sb-copied"><Check size={15}/>In Personal</small>
+                     : personalAmount(e,group??false,uid)>0 && <button onClick={()=>copyToPersonal(e)}>Add {group?'my share ':''}to Personal</button>}
+                   {(manager||board.role==='member'&&e.author_id===uid) && <><button disabled={busy||!e.revision} onClick={()=>setEditing(e)}>Edit</button>
+                   <button disabled={busy||!e.revision} className="negative" onClick={()=>confirm('Delete this shared entry for everyone?')&&write(async c=>
                      c.from('space_transactions').delete().eq('space_id',sid).eq('id',e.id).eq('revision',e.revision).select('id').single().throwOnError()
-                   )}>Delete</button></div>}
+                   )}>Delete</button></>}</div>
                </div>
              </details>)}
            </div>)}
@@ -316,5 +328,7 @@ export default function SpaceBoard({sid,uid,account,select,onName}:Props){
      </>}
     </>}
    </section>
+   {board && editing && <SpaceEntry group={board.group} people={board.people} uid={uid} entry={editing==='new'?undefined:editing}
+     spaceName={board.name} counterparties={board.entries.map(e=>e.counterparty??'')} inPersonal={editing!=='new'&&personalIds.has(editing.id)} close={()=>setEditing(undefined)} save={saveEntry}/>}
  </>
 }

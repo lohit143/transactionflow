@@ -87,8 +87,8 @@ export function Reports({group,manager,entries,budgets,disabled,save,person}:Rep
    exportReport('report-'+month,[
     ['Year','Income INR','Expenses INR','Net INR'],[month.slice(0,4),annual.income/100,annual.expense/100,(annual.income-annual.expense)/100],[],
     ['Month','Budget INR','Spent INR'],[month,limit?limit/100:'',spent/100],[],
-    ['Date','Contributor','Type','Category','Description','Amount INR','Paid by (INR)','Shares (INR)'],
-    ...selected.map(e=>[e.occurred_on,person(e.author_id),e.kind,e.category,e.note,e.amount_paise/100,
+    ['Date','Contributor','Type','Category','Remarks','Time','Payment mode','Paid to / Received from','Reference ID','Amount INR','Paid by (INR)','Shares (INR)'],
+    ...selected.map(e=>[e.occurred_on,person(e.author_id),e.kind,e.category,e.note,e.occurred_time??'',e.payment_mode??'',e.counterparty??'',e.reference_id??'',e.amount_paise/100,
      ...[e.paid,e.portions].map(map=>Object.entries(map).map(([id,n])=>person(id)+' '+n/100).join(' | '))]),
     [],['Month','Income INR','Expenses INR','Net INR'],
     ...months.map(([m,row])=>[m,row.income/100,row.expense/100,(row.income-row.expense)/100])
@@ -103,9 +103,9 @@ export function Reports({group,manager,entries,budgets,disabled,save,person}:Rep
        <p className={spent>limit?'negative':'positive'}>{money(Math.abs(limit-spent))} {spent>limit?'over budget':'remaining'} · {Math.round(spent/limit*100)}% used</p></>}
    </div>
    {manager && <form onSubmit={e=>{e.preventDefault();if(paise(amount))save(period,paise(amount))}}>
-     <label>Budget (₹)<input value={amount} placeholder="Monthly spending limit" inputMode="decimal" onChange={e=>setAmount(e.target.value)}/></label>
-     <div className="sb-between"><button disabled={disabled||!paise(amount)} className="sb-primary">Save budget</button>
-       {!!limit && <button disabled={disabled} type="button" onClick={()=>confirm('Remove this month’s budget?')&&save(period,0)}>Remove budget</button>}</div>
+     <div className="budget-form"><label>Budget (₹)<input value={amount} placeholder="Monthly spending limit" inputMode="decimal" onChange={e=>setAmount(e.target.value)}/></label>
+       <button disabled={disabled||!paise(amount)} className="sb-primary">Save</button></div>
+     {!!limit && <button className="budget-remove" disabled={disabled} type="button" onClick={()=>confirm('Remove this month’s budget?')&&save(period,0)}>Remove budget</button>}
    </form>}
    <h3>Where it went</h3>
    {!spent && <p>No expenses this month.</p>}
