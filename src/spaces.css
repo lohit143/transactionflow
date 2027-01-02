@@ -264,7 +264,9 @@
 .split { order:1; color:var(--muted); }
 .split-step { display:grid; grid-template-columns:minmax(180px,1fr) minmax(0,1.4fr); align-items:center; gap:8px; padding:12px 0; border-top:1px solid var(--line); }
 .fields .split-step label { display:flex; gap:8px; align-items:center; margin:0; font-weight:650; font-size:14px; color:var(--ink); }
-.split-step svg,.split-count button { color:var(--split-blue); }
+.fields .split-heading { display:flex; align-items:center; gap:8px; border-top:1px solid var(--line); padding:12px 0 4px; font-size:14px; font-weight:650; color:var(--ink); }
+.split-convert { min-height:44px; font-weight:600; }
+.split-step svg,.split-heading svg,.split-count button,.split-convert { color:var(--split-blue); }
 .split { --split-blue:#1854b8; font-variant-numeric:tabular-nums; }
 .dark .split { --split-blue:#a6caff; }
 .split>small { display:block; margin-bottom:8px; }

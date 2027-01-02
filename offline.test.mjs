@@ -651,6 +651,8 @@ try {
   assert.equal(await page.locator('header .space-trigger').innerText(),'Trip');
   await button('Add expense').click();
   await page.getByLabel('Amount',{exact:true}).fill('15.01');
+  await page.getByText('Split equally',{exact:true}).waitFor();
+  assert.equal(await page.locator('.split select').count(),1);
   const result = page.locator('.split-result');
   await result.getByText('You get back ₹7.51').waitFor();
   await page.locator('#expense-payer').selectOption('guest');
