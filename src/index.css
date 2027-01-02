@@ -46,8 +46,8 @@
 .flow header { background: var(--paper); border-bottom: 1px solid var(--line); }
 .flow header h1 { color: inherit; font-size: 17px; letter-spacing: -.5px; }
 .flow header img { width: 29px; height: 29px; }
-.flow header button svg { color: var(--muted); width: 17px; height: 17px; }
-.flow header button { display: grid; place-items: center; width: 40px; height: 40px; }
+.flow header button:not(:where(.space-switch *)) svg { color: var(--muted); width: 17px; height: 17px; }
+.flow header button:not(:where(.space-switch *)) { display: grid; place-items: center; width: 40px; height: 40px; }
 .flow :focus-visible, .lookup:focus-within { outline: 2px solid #518fea; outline-offset: 2px; }
 .page-title, .page-title button, .toolbar, .toolbar button, .lookup, .identity, .totals span {
   display: flex;
@@ -971,7 +971,7 @@ body:has(.new-dialog[open]) { overflow: hidden; }
   .share-fields { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 360px) {
-  .flow header button:not(.account-switch) { width: 32px; }
+  .flow header button:not(:where(.space-switch *)):not(.account-switch) { width: 32px; }
 }
 
 .flow .cloud-panel { width: min(420px, 94vw); }
@@ -1010,7 +1010,7 @@ body:has(.new-dialog[open]) { overflow: hidden; }
 .cloud-body button:disabled { opacity: .55; }
 .cloud-body button:not(.share-action):hover { text-decoration: underline; }
 @media (max-width: 420px) {
-  .flow header button:not(.account-switch) { width: 32px; }
+  .flow header button:not(:where(.space-switch *)):not(.account-switch) { width: 32px; }
   .flow header .space-x-2 { gap: 0; }
   .flow header .space-x-2 > button { margin-left: 0; }
   .flow header .account-switch { max-width: 34vw; }

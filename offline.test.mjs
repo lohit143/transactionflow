@@ -593,7 +593,14 @@ try {
     return route.fulfill({json:sid?spaces.find(s=>'eq.'+s.id===sid):spaces});
   });
   await button('Spaces, Personal').click();
-  await button('New space').click();
+  const spaceSearch = page.getByLabel('Find a space');
+  assert.equal(await page.locator('dialog.space-panel,header .account-switch').count(),0);
+  await spaceSearch.fill('no space');
+  await page.getByText('No matching spaces. Try a different name.').waitFor();
+  await spaceSearch.press('Escape');
+  await page.locator('.space-panel').waitFor({state:'detached'});
+  await button('Spaces, Personal').click();
+  await button('Create space').click();
   await button('Group').click();
   await page.getByLabel('Space name').fill('Trip');
   assert.ok(await page.locator('.space-panel').evaluate(el=>el.scrollWidth<=el.clientWidth));
@@ -602,6 +609,7 @@ try {
   assert.equal(spaces.length,1);
   assert.equal(transfers,afterSync);
   await page.locator('.space-row').filter({hasText:'Trip'}).click();
+  assert.equal(await page.locator('header .space-trigger').innerText(),'Trip');
   await button('Add expense').click();
   await page.getByLabel('Amount (₹)').fill('15.01');
   await page.getByLabel('Description').fill('Taxi');

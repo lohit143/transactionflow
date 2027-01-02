@@ -1328,11 +1328,15 @@ function Workspace({ onExit }: { onExit: () => void }) {
   // Authentication State
   const [account, setAccount] = useState<Account>();
   const badge = useShareBadge(account);
-  const [workspace, setWorkspace] = useState<{id:string; key:string}>()
+  const [workspace, setWorkspace] = useState<{name:string; id:string; key:string}>()
   const spaceUid = useSpaceIdentity(account,badge.uid)
   const scope = account?.id + ':' + spaceUid
   const activeSpace = workspace?.key === scope && spaceUid ? workspace.id : ''
-  const switchSpace = (id:string) => setWorkspace(id ? {id,key:scope} : undefined)
+  const switchSpace = (id:string,name='') => {
+    if(sharing) closeSharing()
+    setWorkspace(id ? {id,name,key:scope} : undefined)
+  }
+  const updateSpaceName = useCallback((name:string)=>setWorkspace(w=>w && w.name!==name ? {...w,name} : w),[])
   useEffect(() => { setWorkspace(undefined) }, [scope])
   const [cloudNotice, setCloudNotice] = useState('');
   const [unified, setUnified] = useState(false);
@@ -1585,10 +1589,8 @@ function Workspace({ onExit }: { onExit: () => void }) {
               <img src="./transactionflow-logo.png" alt="Transaction Flow Logo" className="h-10 w-10 rounded-full inline-block mr-2" />
               <div>
                 <h1 className="font-bold leading-tight">Transaction Flow</h1>
-                <button type="button" className="account-switch" onClick={handleLogout}
-                  title={account.email + ' · Switch account'} aria-label={'Switch account, signed in as ' + account.email}>
-                  {account.email}
-                </button>
+                <Spaces key={scope} account={account} uid={spaceUid} current={activeSpace}
+                  currentName={activeSpace ? workspace?.name : undefined} select={switchSpace}/>
               </div>
             </div>
             <div className="flex items-center space-x-2">
@@ -1628,13 +1630,10 @@ function Workspace({ onExit }: { onExit: () => void }) {
       </div>}
 
       <main className="max-w-6xl mx-auto px-3 sm:px-8 py-3 sm:py-5 space-y-3 sm:space-y-4">
-        {activeSpace ? <SpaceBoard key={scope+activeSpace} sid={activeSpace} account={account} uid={spaceUid} select={switchSpace}/> :
+        {activeSpace ? <SpaceBoard key={scope+activeSpace} sid={activeSpace} onName={updateSpaceName} account={account} uid={spaceUid} select={switchSpace}/> :
         sharing ? <Sharing key={badge.uid} owner={account} {...badge} transactions={transactions} db={db} onDismiss={closeSharing}/> : <>
         <div className="page-title">
-          <div className="ledger-title">
-            <h2>Transactions</h2>
-            <Spaces key={scope} account={account} uid={spaceUid} select={switchSpace}/>
-          </div>
+          <h2>Transactions</h2>
           <button aria-haspopup="dialog" onClick={() => setAdding(true)}>
             <Plus size={18}/>Add<span className="hidden sm:inline">transaction</span>
           </button>

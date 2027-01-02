@@ -6,7 +6,7 @@ import type { Account } from './storage'
 import './spaces.css'
 import { forgetBoard, queued, scopeFor, snapshots } from './spaceCache'
 
-type Props = { account: Account; uid: string; select:(id:string)=>void; current?:string }
+type Props = { account: Account; uid: string; currentName?:string; select:(id:string,name?:string)=>void; current?:string }
 type Space = {
   id: string
   name: string
@@ -39,21 +39,38 @@ export default function Spaces(props: Props) {
     window.addEventListener('tf-space-change',changed)
     return ()=>{active=false;window.removeEventListener('tf-space-change',changed)}
   },[props.account,props.uid,currentSpace])
-  return <>
-    <button className="space-trigger" aria-label={props.current ? 'Switch spaces' : 'Spaces, Personal'} aria-haspopup="dialog"
-      aria-expanded={open} onClick={() => {setOpen(true);setAlert(false)}}>
-      <Layers3 size={17}/> Spaces
-      {!props.current && <span className="sp-personal">Personal</span>}
+  const root=useRef<HTMLDivElement>(null)
+  const trigger=useRef<HTMLButtonElement>(null)
+  useEffect(()=>{
+    if(!open)return
+    const dismiss=(event:Event)=>{
+      if(!root.current?.contains(event.target as Node))setOpen(false)
+    }
+    document.addEventListener('pointerdown',dismiss)
+    document.addEventListener('focusin',dismiss)
+    return ()=>{
+      document.removeEventListener('pointerdown',dismiss)
+      document.removeEventListener('focusin',dismiss)
+    }
+  },[open])
+  const close=()=>{setOpen(false);trigger.current?.focus()}
+  const label=props.currentName || 'Personal'
+  return <div ref={root} className="space-switch" onKeyDown={e=>{
+    if(open && e.key==='Escape' && !e.defaultPrevented){e.preventDefault();close()}
+  }}>
+    <button ref={trigger} type="button" className="space-trigger" title={label}
+      aria-label={'Spaces, '+label} aria-controls={open?'space-directory':undefined}
+      aria-expanded={open} onClick={()=>{setOpen(!open);setAlert(false)}}>
+      <Layers3 size={13}/><span className="sp-name">{label}</span><ChevronDown size={14}/>
       {alert && <span className="space-dot" title="Space updates or pending sync"/>}
-      <ChevronDown size={15}/>
     </button>
-    {open && <Directory {...props} close={() => setOpen(false)}/>}
-  </>
+    {open && <Directory {...props} close={close}/>}
+  </div>
 }
 
 function Directory({account, uid, close, select, current}: Props & {close: () => void}) {
   const [invites,setInvites] = useState<{id:string;name:string;email:string;role:string}[]>([])
-  function choose(id:string) { close(); select(id) }
+  function choose(id:string,label?:string) { close(); select(id,label) }
   async function reply(invite:string, accepted:boolean) {
     setBusy(true)
     try {
@@ -63,7 +80,7 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
       setReload(n=>n+1)
     } catch { setError('Could not respond. Refresh your invitations.'); setBusy(false) }
   }
-  const ref = useRef<HTMLDialogElement>(null)
+  const ref = useRef<HTMLDivElement>(null)
   const [items, setItems] = useState<Space[]>([])
   const [kind, setKind] = useState<Space['kind']>('family')
   const [name, setName] = useState('')
@@ -93,13 +110,9 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
   useEffect(()=>{
     if(creating)ref.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus()
     else if(wasCreating.current)start.current?.focus()
+    else ref.current?.querySelector('input')?.focus()
     wasCreating.current=creating
   },[creating])
-  useEffect(() => {
-    const dialog = ref.current!
-    dialog.showModal()
-    return () => dialog.close()
-  }, [])
 
   useEffect(() => {
     if (!uid) return
@@ -165,19 +178,18 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
   const family=kind==='family'
   const canCreate=uid && online && !error
   const status=busy?'Loading spaces…':notice
-  return <dialog ref={ref} className="new-dialog space-panel" aria-labelledby="spaces-heading"
-    onCancel={e=>{
-      if(creating){e.preventDefault();if(!busy)back()}
-      else close()
+  const personal='personal'.includes(query.trim().toLowerCase())
+  return <div ref={ref} id="space-directory" className={'space-panel '+(creating?'sp-create':'sp-list')}
+    onKeyDown={e=>{
+      if(creating && e.key==='Escape'){e.preventDefault();if(!busy)back()}
     }}>
-    <div className="sp-banner">
-      <SpaceArt type={creating?kind:'directory'}/>
+    {creating && <div className="sp-banner">
+      <SpaceArt type={kind}/>
       <button className="sp-close" aria-label="Close spaces" onClick={close}><X size={18}/></button>
-      {creating ? <button className="sp-back" type="button" disabled={busy} onClick={back}>
-        <ArrowLeft size={15}/>Your spaces</button> :
-        <div className="sp-label"><Layers3 size={16}/>Transaction Flow</div>}
-      <h2 id="spaces-heading">{creating?'Create a space':'Your spaces'}</h2>
-    </div>
+      <button className="sp-back" type="button" disabled={busy} onClick={back}>
+        <ArrowLeft size={15}/>Your spaces</button>
+      <h2>Create a space</h2>
+    </div>}
     {creating ? <form onSubmit={e=>{e.preventDefault();if(online)void create()}}>
       <div className="sp-body">
         <fieldset disabled={busy}>
@@ -207,29 +219,29 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
         <button className="space-primary" disabled={!name.trim()||busy||!online}>{busy?'Creating…':'Create space'}<ArrowRight size={17}/></button>
       </div>
     </form> : <>
+      <div className="sp-search"><Search size={17}/>
+        <input type="search" aria-label="Find a space" placeholder="Search spaces" value={query}
+          onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{
+            const first=ref.current?.querySelector<HTMLButtonElement>('.space-row')
+            if(e.key==='Enter')first?.click()
+            if(e.key==='ArrowDown'){e.preventDefault();first?.focus()}
+          }}/></div>
       <div className="sp-body">
-        <button className="space-row" aria-current={!current} onClick={()=>choose('')}>
+        {personal && <button className="space-row" aria-current={!current} onClick={()=>choose('')}>
           <span className="sp-icon"><LockKeyhole/></span>
           <span className="sp-copy"><strong>Personal</strong><small>Only you can see this ledger</small></span>
           {!current?<span className="sp-active"><Check size={14}/>Active</span>:<ChevronRight size={16}/>}
-        </button>
-        {!!invites.length && <h3>Invitations ({invites.length})</h3>}
-        {invites.map(i=><div key={i.id} className="invite-card">
+        </button>}
+        {!query && !!invites.length && <h3>Invitations ({invites.length})</h3>}
+        {!query && invites.map(i=><div key={i.id} className="invite-card">
           <strong>{i.name}</strong><small>{i.email} invited you as {i.role}. Members can see your email and shared entries.</small>
           <div className="flex"><button disabled={busy} onClick={()=>reply(i.id,true)}>Accept</button>
             <button disabled={busy} onClick={()=>reply(i.id,false)}>Decline</button></div>
         </div>)}
-        <div className="sp-heading"><h3>Shared spaces</h3>{!!items.length && <small>{items.length} total</small>}</div>
-        {(items.length>4||query) && <div className="sp-search"><Search size={17}/>
-          <input type="search" aria-label="Find a space" placeholder="Find a space" value={query} onChange={e=>setQuery(e.target.value)}/></div>}
         {status && <p role="status">{status}</p>}
         {error && <p role="alert">{error}</p>}
-        {!busy && !items.length && !error && <div className="sp-empty">
-          <div className="family"><span className="sp-icon"><House/></span><span><strong>Family</strong><small>Plan your household budget together.</small></span></div>
-          <div className="group"><span className="sp-icon"><Users/></span><span><strong>Group</strong><small>Split costs for trips, rent or meals.</small></span></div>
-        </div>}
-        {!!items.length && !filtered.length && <p role="status">No matching spaces. Try a different name.</p>}
-        {filtered.map(s=><button className={'space-row '+s.kind} aria-current={s.id===current} onClick={()=>choose(s.id)} key={s.id}>
+        {!busy && !error && !personal && !filtered.length && <p role="status">No matching spaces. Try a different name.</p>}
+        {filtered.map(s=><button className={'space-row '+s.kind} aria-current={s.id===current} onClick={()=>choose(s.id,s.name)} key={s.id}>
           <span className="sp-icon">{s.kind==='family'?<House/>:<Users/>}</span>
           <span className="sp-copy"><strong>{s.name}</strong>
             <small className="capitalize">{s.kind} · {s.owner_id===uid?'Owner':s.space_members[0]?.role}</small></span>
@@ -239,10 +251,10 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
       <div className="sp-foot">
         {canCreate ? <button ref={start} disabled={busy} className="space-primary" onClick={()=>{
           setId(crypto.randomUUID());setName('');setKind('family');setCreating(true);setNotice('');setQuery('')
-        }}><Plus size={18}/>New space</button> : error ?
+        }}><Plus size={18}/>Create space</button> : error ?
         <button onClick={()=>setReload(n=>n+1)}>Try again</button> :
         <small>{uid?'Connect to the internet to create a space.':'Sign in to Sync to create or join a shared space.'}</small>}
       </div>
     </>}
-  </dialog>
+  </div>
 }

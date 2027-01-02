@@ -2,16 +2,16 @@ import { useEffect, useState, useRef } from 'react'
 import { ArrowDownLeft, ArrowUpRight, Plus, RefreshCw, Users, Wallet } from 'lucide-react'
 import type { Account } from './storage'
 import { shareClient } from './cloudShares'
-import Spaces from './Spaces'
 import SpaceEntry from './SpaceEntry'
 import { money, today, type Entry } from './spaceLedger'
 
 import { autoSpace,cacheBoard,discard,enqueue,flush,forgetBoard,loadBoard,queued,scopeFor,snapshots,type Board,type Client,type Queued } from './spaceCache'
 import { Reports,Settlement } from './FinancePanels'
-type Props={sid:string; uid:string; account:Account; select:(id:string)=>void}
+type Props={onName:(name:string)=>void; sid:string; uid:string; account:Account; select:(id:string)=>void}
 
-export default function SpaceBoard({sid,uid,account,select}:Props){
+export default function SpaceBoard({sid,uid,account,select,onName}:Props){
  const [board,setBoard]=useState<Board>()
+ useEffect(()=>{if(board)onName(board.name)},[board,onName])
  const [reload,setReload]=useState(0)
  const [busy,setBusy]=useState(true)
  const [error,setError]=useState('')
@@ -142,8 +142,7 @@ export default function SpaceBoard({sid,uid,account,select}:Props){
  const roles= <><option value="member">Member</option><option value="viewer">Viewer</option>{owner&&<option value="admin">Admin</option>}</>
  return <>
    <div className="page-title">
-     <div className="ledger-title"><h2>{board?.name??'Shared space'}</h2>
-       <Spaces account={account} uid={uid} current={sid} select={select}/></div>
+     <div className="ledger-title"><h2>{board?.name??'Shared space'}</h2></div>
      <button onClick={()=>select('')}>Personal</button>
    </div>
    <section className="sb">
