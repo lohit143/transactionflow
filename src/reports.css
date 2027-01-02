@@ -34,9 +34,6 @@
   .reports input[type=month] { flex:1 0 174px; }
   .reports .budget-head { flex-wrap:wrap; }
 }
-@media(prefers-reduced-motion:no-preference){
-  .report-track i { transition:width .3s ease; }
-}
 
 .trip-report .sb-card { container-type:inline-size; }
 .trip-report h3 { display:flex; align-items:center; gap:8px; }
@@ -76,9 +73,6 @@
   .year-bars { grid-template-columns:repeat(6,minmax(0,1fr)); gap:12px 0; }
   .year-bars span { height:60px; }
   .trip-report .sb-between { flex-wrap:wrap; }
-}
-@media(prefers-reduced-motion:no-preference){
-  .year-bars i { transition:height .3s ease; }
 }
 
 .family-report .sb-card { container-type:inline-size; --accent:var(--button-blue); }

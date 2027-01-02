@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 import { ArrowDownLeft, ArrowUpRight, ChevronRight, Download, Pencil, Trash2, Wallet } from 'lucide-react'
 import './reports.css'
+import Rolling from './Rolling'
 import { ArrowRight, Check, History, ReceiptText, Users, Info, ChartPie, ChartColumn } from 'lucide-react'
 import './settlement.css'
 import { useConfirm } from './useConfirm'
@@ -151,7 +152,7 @@ export function Reports({group,manager,entries,budgets,disabled,save,person}:Rep
   <section className="sb-card"><div className="sb-between"><h3><Wallet size={18}/>Monthly budget</h3>
    <input ref={picker} aria-label="Report month" type="month" value={month} onChange={e=>selectMonth(e.target.value)}/></div>
    <div className="report-budget">
-     <div className="budget-head"><div><small>{monthLabel(month)} · {group?selected.length+(selected.length===1?' expense':' expenses'):'Total spent'}</small><strong>{money(spent)}</strong></div>
+     <div className="budget-head"><div><small>{monthLabel(month)} · {group?selected.length+(selected.length===1?' expense':' expenses'):'Total spent'}</small><strong><Rolling text={money(spent)}/></strong></div>
       {manager && limit>0 && !changing && <div className="sb-tools">
        <button type="button" aria-label="Update budget" title="Update budget" disabled={disabled} onClick={()=>{setAmount(String(limit/100));setChanging(true)}}><Pencil size={16}/></button>
        <button type="button" aria-label="Delete budget" title="Delete budget" className="negative" disabled={disabled} onClick={()=>ask({title:'Delete budget?',text:'The budget for this month is removed. Entries are not affected.',action:'Delete',busy:'Deleting…',run:()=>save(period,0)})}><Trash2 size={16}/></button>
@@ -172,7 +173,7 @@ export function Reports({group,manager,entries,budgets,disabled,save,person}:Rep
    <h3 className="report-breakdown"><ChartPie size={18}/>Spending by category</h3>
    {!spent && <p>No expenses this month.</p>}
    {categories.map(([category,n],index)=><div className="report-category" key={category}>
-     <div className="sb-between"><span>{category}</span><small>{Math.round(n/spent*100)}%</small><b>{money(n)}</b></div>
+     <div className="sb-between"><span>{category}</span><small>{Math.round(n/spent*100)}%</small><b><Rolling text={money(n)}/></b></div>
      <div className="report-track" aria-hidden="true"><i style={{width:n/spent*100+'%',background:colors[index%colors.length]}}/></div>
    </div>)}
   </section>
@@ -180,11 +181,11 @@ export function Reports({group,manager,entries,budgets,disabled,save,person}:Rep
    <div className="sb-between"><h3><ChartColumn size={18}/>Monthly trends</h3><button onClick={download}><Download size={16}/>Export CSV</button></div>
    <div className="report-year">
     <small><Wallet size={16}/>{month.slice(0,4)} · {group?'Total spending':'Net savings'}</small>
-    <strong>{money(group?annual.expense:annual.income-annual.expense)}</strong>
-    {!group && <div><div><small><ArrowDownLeft size={16}/>Income</small>{money(annual.income)}</div>
-      <div><small><ArrowUpRight size={16}/>Expenses</small>{money(annual.expense)}</div></div>}
+    <strong><Rolling text={money(group?annual.expense:annual.income-annual.expense)}/></strong>
+    {!group && <div><div><small><ArrowDownLeft size={16}/>Income</small><Rolling text={money(annual.income)}/></div>
+      <div><small><ArrowUpRight size={16}/>Expenses</small><Rolling text={money(annual.expense)}/></div></div>}
     <section className="year-bars" aria-label={group?'Monthly spending':'Monthly income and expenses'}>
-      {trend.map(({key,amount,income})=><button key={key} aria-pressed={key===month}
+      {trend.map(({key,amount,income},index)=><button style={{'--bar-delay':index*35+'ms'} as CSSProperties} key={key} aria-pressed={key===month}
         aria-label={monthLabel(key)+(group?'':' income '+money(income))+' spent '+money(amount)}
         title={monthLabel(key)+(group?'':' · Income '+money(income))+' · Spent '+money(amount)}
         onClick={()=>selectMonth(key)}>

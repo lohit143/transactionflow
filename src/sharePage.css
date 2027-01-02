@@ -107,3 +107,30 @@
   .share-welcome .share-message { padding:8px 18px 24px; margin:auto; }
   .share-welcome .share-note { font-size:12px; text-align:left; }
 }
+.share-loading > .bone + .bone { margin-top:9px; }
+.share-loading > div { display:flex; align-items:center; gap:12px; margin-top:14px; padding-top:14px; border-top:1px solid var(--line); }
+.share-loading span { flex:1; min-width:0; display:grid; gap:8px; }
+.share-loading span .bone { height:12px; }
+
+/* Tabs: only the content slides. The title and tabs stay where they are. */
+:root[data-slide] .share-content { view-transition-name:share-content; }
+:root[data-slide]::view-transition-old(root) { animation:none; opacity:0; }
+:root[data-slide]::view-transition-new(root) { animation:none; }
+:root[data-slide]::view-transition-group(share-content) { animation-duration:360ms; animation-timing-function:cubic-bezier(.3,.7,.2,1); clip-path:inset(-20px -12px -100vh); }
+:root[data-slide]::view-transition-old(share-content),:root[data-slide]::view-transition-new(share-content) {
+  height:auto;
+  mix-blend-mode:normal;
+  animation:360ms cubic-bezier(.3,.7,.2,1) both;
+}
+:root[data-slide=next]::view-transition-old(share-content) { animation-name:slide-to-left; }
+:root[data-slide=next]::view-transition-new(share-content) { animation-name:slide-from-right; }
+:root[data-slide=previous]::view-transition-old(share-content) { animation-name:slide-to-right; }
+:root[data-slide=previous]::view-transition-new(share-content) { animation-name:slide-from-left; }
+@keyframes slide-to-left { to { transform:translateX(calc(-100% - 24px)); } }
+@keyframes slide-from-right { from { transform:translateX(calc(100% + 24px)); } }
+@keyframes slide-to-right { to { transform:translateX(calc(100% + 24px)); } }
+@keyframes slide-from-left { from { transform:translateX(calc(-100% - 24px)); } }
+@media(prefers-reduced-motion:no-preference) {
+  .share-history > :is(.share-welcome,section:not(.share-loading)) { animation:share-in 260ms ease-out; }
+}
+@keyframes share-in { from { opacity:0; } }

@@ -37,9 +37,7 @@
 .family-board .sb-category:nth-child(3n) { --bar:#14a58a; }
 .family-board .sb-category:nth-child(3n+1) { --bar:#956adf; }
 .family-board .sb-category span { flex:1; }
-.family-board .sb-category progress { height:7px; border-radius:6px; }
-.family-board .sb-category progress::-webkit-progress-value { background:var(--bar); }
-.family-board .sb-category progress::-moz-progress-bar { background:var(--bar); }
+.family-board .sb-bar { height:7px; }
 @media(max-width:960px) {
   .family-board .sb-summary dl { width:62%; }
   .family-board .sb-summary dl>.sb-ratio { flex-basis:100%; padding:0; border:none; }

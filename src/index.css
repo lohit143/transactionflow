@@ -865,7 +865,8 @@ body:has(.new-dialog[open]) { overflow: hidden; }
 }
 
 /* Keep the previous theme visible outside the expanding circle. */
-:root:active-view-transition .flow * { transition: none !important; }
+/* Switching spaces is left out, or numbers arriving mid-switch would not roll. */
+:root:not([data-space]):active-view-transition .flow * { transition: none !important; }
 ::view-transition-old(root), ::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;

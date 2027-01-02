@@ -6,6 +6,8 @@ import SpaceEntry from './SpaceEntry'
 import { useConfirm } from './useConfirm'
 import SpaceDialog from './SpaceDialog'
 import SpaceSkeleton, { ActionBones } from './SpaceSkeleton'
+import Rolling from './Rolling'
+import { useRowMotion } from './useRowMotion'
 import SpaceMembers from './SpaceMembers'
 import InviteDialog from './InviteDialog'
 import type { Role } from './spaceRoles'
@@ -64,7 +66,7 @@ const monthName=(m:string)=>new Date(m+'-01T00:00').toLocaleDateString('en-IN',{
 const dayName=(d:string)=>d===today()?'Today':new Date(d+'T00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'})
 const signed=(n:number)=>n>0?'positive':n<0?'negative':'neutral'
 function Balance({value}:{value:number}){
- return <strong className={signed(value)}><small>{value<0?'Owes':value>0?'Gets back':'Settled'}</small>{money(Math.abs(value))}</strong>
+ return <strong className={signed(value)}><small>{value<0?'Owes':value>0?'Gets back':'Settled'}</small><Rolling text={money(Math.abs(value))}/></strong>
 }
 
 // Grow a panel out of the button that opened it, or shrink it back.
@@ -102,6 +104,8 @@ export default function SpaceBoard({spaceName,kind,sid,uid,account,select,onName
  const returnFocus=useRef<HTMLButtonElement|null>(null)
  const closing=useRef(false)
  const [question,ask]=useConfirm()
+ const activity=useRef<HTMLDivElement>(null)
+ const moveRows=useRowMotion(activity)
  useLayoutEffect(()=>{
    if(!origin){
      returnFocus.current?.focus({preventScroll:true})
@@ -123,6 +127,7 @@ export default function SpaceBoard({spaceName,kind,sid,uid,account,select,onName
  }
  const [editing,setEditing]=useState<Entry|'new'>()
  const [month,setMonth]=useState('')
+ useLayoutEffect(()=>moveRows(),[moveRows,board,month,view])
  const scope=scopeFor(account.id,uid)
  const [offline,setOffline]=useState(!navigator.onLine)
  const [outbox,setOutbox]=useState<Queued[]>([])
@@ -323,7 +328,7 @@ export default function SpaceBoard({spaceName,kind,sid,uid,account,select,onName
      : <>
        <div className="sb-summary">
          {group ? <GroupLandscape/> : <FamilyLandscape/>}
-         <div className="sb-total"><span><Wallet size={17}/>{group?'Total spent':'Net savings'}</span><strong>{money(group?expense:income-expense)}</strong></div>
+         <div className="sb-total"><span><Wallet size={17}/>{group?'Total spent':'Net savings'}</span><strong><Rolling text={money(group?expense:income-expense)}/></strong></div>
          <div className="sb-period" role="group" aria-label="Period">
            <button aria-pressed={!month} onClick={()=>setMonth('')}>All time</button>
            <button aria-pressed={month===thisMonth} onClick={()=>setMonth(thisMonth)}>This month</button>
@@ -333,10 +338,10 @@ export default function SpaceBoard({spaceName,kind,sid,uid,account,select,onName
            </select>}
          </div>
          <dl>
-           <div><dt>{group?'You paid':<><ArrowDownLeft size={16}/>Income</>}</dt><dd>{money(group?mine.income:income)}</dd></div>
-           <div><dt>{group?'Your share':<><ArrowUpRight size={16}/>Expenses</>}</dt><dd>{money(group?mine.expense:expense)}</dd></div>
+           <div><dt>{group?'You paid':<><ArrowDownLeft size={16}/>Income</>}</dt><dd><Rolling text={money(group?mine.income:income)}/></dd></div>
+           <div><dt>{group?'Your share':<><ArrowUpRight size={16}/>Expenses</>}</dt><dd><Rolling text={money(group?mine.expense:expense)}/></dd></div>
            {group && <div><dt>{outstanding ? net<0?'You owe':net>0?'You get back':'Settled' : 'Paid − share'}</dt>
-             <dd className={net<0?'due':'credit'}>{money(outstanding?Math.abs(net):net)}</dd></div>}
+             <dd className={net<0?'due':'credit'}><Rolling text={money(outstanding?Math.abs(net):net)}/></dd></div>}
            {!group && income>0 && <div className="sb-ratio">
              <dt>{spentShare}% of income spent</dt>
              <dd aria-hidden="true"><i style={{width:Math.min(spentShare,100)+'%'}}/></dd>
@@ -355,11 +360,11 @@ export default function SpaceBoard({spaceName,kind,sid,uid,account,select,onName
              {board.entries.length?<button onClick={()=>setMonth('')}>Show all time</button>
                :canAdd && <button disabled={busy} onClick={()=>setEditing('new')}>Add the first {group?'expense':'entry'}</button>}
            </div>}
-           {[...days].sort(([a],[b])=>b.localeCompare(a)).map(([day,list])=><div className="sb-day" key={day}>
-             <h4><time dateTime={day}>{dayName(day)}</time>
+           <div className="sb-days" ref={activity}>{[...days].sort(([a],[b])=>b.localeCompare(a)).map(([day,list])=><div className="sb-day" key={day}>
+             <h4 data-row={day}><time dateTime={day}>{dayName(day)}</time>
                <span>{group?'Spent':'Net'} <b>{money(list.reduce((sum,e)=>sum+(group||e.kind==='income'?1:-1)*e.amount_paise,0))}</b></span>
              </h4>
-             {list.map(e=><details key={e.id}>
+             {list.map(e=><details key={e.id} data-row={e.id} onToggle={()=>moveRows(false)}>
                <summary className="sb-line">
                  <i className={'sb-direction '+(e.kind==='income'?'positive':'negative')}>{e.kind==='income'?<ArrowDownLeft size={19}/>:<ArrowUpRight size={19}/>}</i>
                  <span>{e.note||e.counterparty||e.category}<small>{e.note||e.counterparty?e.category+' · ':''}{shortName(e.author_id)}
@@ -390,7 +395,7 @@ export default function SpaceBoard({spaceName,kind,sid,uid,account,select,onName
                        c.from('space_transactions').delete().eq('space_id',sid).eq('id',e.id).eq('revision',e.revision).select('id').single().throwOnError())})}><Trash2 size={15}/>Delete</button></>}</div>
                </div>
              </details>)}
-           </div>)}
+           </div>)}</div>
          </div>
          <div className="sb-side">
            <div className="sb-card"><div className="sb-card-head"><h3><Users size={18}/>{group?(outstanding?'Member balances':'Paid and share'):'By member'}</h3>{!group && <small>Net savings</small>}</div>
@@ -401,14 +406,14 @@ export default function SpaceBoard({spaceName,kind,sid,uid,account,select,onName
                  ?(group?'Paid ':'Income ')+money(v.income)+' · '+(group?'Share ':'Spent ')+money(v.expense)
                  :'No activity'}</small></span>
                {outstanding ? <Balance value={outstanding.get(id)??0}/> :
-                 <strong className={signed(v.income-v.expense)}>{money(v.income-v.expense)}</strong>}
+                 <strong className={signed(v.income-v.expense)}><Rolling text={money(v.income-v.expense)}/></strong>}
              </div>)}
            </div>
            {categories.size>0 && <div className="sb-card"><div className="sb-card-head"><h3><ChartPie size={18}/>Spending by category</h3></div>
              {[...categories].sort((a,b)=>b[1]-a[1]).map(([category,n])=>
                <div className="sb-category" key={category}>
-                 <div><span>{category}</span><small>{Math.round(n/expense*100)}%</small><strong>{money(n)}</strong></div>
-                 <progress aria-label={category} value={n} max={expense}/>
+                 <div><span>{category}</span><small>{Math.round(n/expense*100)}%</small><strong><Rolling text={money(n)}/></strong></div>
+                 <span className="sb-bar" role="meter" aria-label={category} aria-valuemin={0} aria-valuenow={n} aria-valuemax={expense}><i style={{width:n/expense*100+'%'}}/></span>
                </div>)}
            </div>}
          </div>

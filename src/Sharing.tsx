@@ -3,6 +3,7 @@ import { cloudList, sendCloud, shareClient } from './cloudShares';
 import type { Account } from './storage';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Cloud, WifiOff, ShieldCheck, ChevronDown, CalendarDays, Inbox, Search, Send, Share2, X, RefreshCw } from 'lucide-react';
+import { slideTabs } from './slideTabs';
 import './sharePage.css';
 import { displayDate, displayTime } from './ledgerFormat';
 import { shareFields, type forAccount, type Share, type SharedRow, type ShareField, type Transaction } from './storage';
@@ -122,12 +123,14 @@ export default function Sharing({ owner, uid, unread, db, transactions, onDismis
   }, [tab, revision, ready, uid, owner, unread]);
 
   function changeTab(next: Tab) {
-    setError('');
-    setShares([]);
-    setLoading(next !== 'Share');
-    setLoadError('');
-    setTab(next);
-    window.scrollTo(0,0);
+    slideTabs(tabs.indexOf(next) > tabs.indexOf(tab), () => {
+      setError('');
+      setShares([]);
+      setLoading(next !== 'Share');
+      setLoadError('');
+      setTab(next);
+      window.scrollTo(0,0);
+    });
   }
 
   function collect(value: string) {
@@ -374,7 +377,17 @@ export default function Sharing({ owner, uid, unread, db, transactions, onDismis
           </div>
         </aside>
       </div> : <div className="share-history">
-        {loading && <p role="status">Loading shares…</p>}
+        {loading && <>
+          <p className="sr-only" role="status">Loading shares…</p>
+          {[0, 1].map(card => <section className="share-loading" aria-hidden="true" key={card}>
+            <i className="bone" style={{width:190, height:15}}/><i className="bone" style={{width:130, height:11}}/>
+            {[150, 110].map(width => <div key={width}>
+              <i className="bone round" style={{width:32, height:32}}/>
+              <span><i className="bone" style={{width}}/><i className="bone" style={{width:width - 24, height:10}}/></span>
+              <i className="bone" style={{width:66, height:14}}/>
+            </div>)}
+          </section>)}
+        </>}
         {loadError && <p role="alert">{loadError} <button onClick={() => refresh(n => n + 1)}>Retry</button></p>}
         {!loading && !loadError && !shares.length && <div className="share-empty share-welcome">
           <div className="receipt-art" aria-hidden="true">

@@ -18,6 +18,8 @@ import { receiveApproval, confirmOtp, clearRequest, requestEmailCheck, checkVeri
 import BackupDialog from './BackupDialog';
 import Sharing from './Sharing';
 import { useShareScreen } from './useShareScreen';
+import Rolling from './Rolling';
+import { useRowMotion } from './useRowMotion';
 import { Share2, Mail, LockKeyhole, HardDrive, Ellipsis, CalendarDays, ChevronDown, ArrowDown, ArrowUp, ArrowUpDown, Plus, SlidersHorizontal, Wallet, Trash2, Sun, Moon, Upload, Download, Search, X, ArrowRight, Eye, EyeOff, FileText } from 'lucide-react';
 import { emailError, passwordError, hashPassword, verifyPassword, sessionDigest } from './auth';
 import PasswordStrength from './PasswordStrength';
@@ -165,19 +167,7 @@ const formatCurrency = (amount: number | bigint) => {
 };
 
 function RollingAmount({ value }: { value: number }) {
-  const formatted = formatCurrency(value);
-  return (
-    <strong className="rolling">
-      <span className="sr-only">{formatted}</span>
-      <bdi aria-hidden="true">
-        {Array.from(formatted, (char, i) => /[0-9]/.test(char) ? (
-          <i key={formatted.length - i} className="digit">
-            <i style={{ transform: 'translateY(-' + char + '0%)' }}>0123456789</i>
-          </i>
-        ) : char)}
-      </bdi>
-    </strong>
-  );
+  return <strong><Rolling text={formatCurrency(value)}/></strong>;
 }
 
 const SummaryWidget: React.FC<SummaryWidgetProps> = ({ transactions }) => {
@@ -364,34 +354,8 @@ const TransactionList: React.FC<TransactionListProps> = ({ db, transactions, loa
   const [visibleCount, setVisibleCount] = useState(15);
   const [selected, setSelected] = useState<Transaction | null>(null);
   const rows = useRef<HTMLDivElement>(null);
-  const positions = useRef(new Map<string, number>());
-  useLayoutEffect(() => {
-    const previous = positions.current;
-    const next = new Map<string, number>();
-    const motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let enteringRows = 0;
-    rows.current?.querySelectorAll<HTMLElement>('[data-row]').forEach(row => {
-      const id = row.dataset.row!;
-      const top = row.offsetTop;
-      next.set(id, top);
-      if (!motion) return;
-      const before = previous.get(id);
-      if (before === top) return;
-      const entering = before === undefined;
-      const offset = entering ? 15 : before - top;
-      // Stagger only newly inserted rows, restarting for each load-more batch.
-      const order = entering ? enteringRows++ : 0;
-      const delay = Math.min(order, 6) * 110 + Math.max(0, order - 6) * 40;
-      row.animate([
-        { transform: 'translateY(' + offset + 'px)', opacity: before === undefined ? 0 : 1 },
-        { transform: 'translateY(0)', opacity: 1 }
-      ], {
-        duration: entering ? 440 : 260, delay,
-        easing: 'cubic-bezier(.22,.75,.2,1)', fill: 'backwards'
-      });
-    });
-    positions.current = next;
-  }, [ordered, visibleCount, loading, expandedId]);
+  const moveRows = useRowMotion(rows);
+  useLayoutEffect(() => moveRows(), [moveRows, ordered, visibleCount, loading, expandedId]);
 
   const observer = useRef<IntersectionObserver | null>(null);
 

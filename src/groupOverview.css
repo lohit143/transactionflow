@@ -43,7 +43,7 @@
 .group-board .sb-side .sb-line strong small { font-size:12px; }
 .group-board .sb-side .sb-line:last-child { padding-bottom:0; }
 .group-board .sb-category span { flex:1; }
-.group-board .sb-category progress { height:7px; }
+.group-board .sb-bar { height:7px; }
 @media(max-width:900px){
   .group-board .sb-actions>button { padding-inline:10px; }
   .group-board .sb-summary dl { width:65%; }

@@ -337,7 +337,27 @@ try {
   await shareSearch.fill('123');
   await page.locator('.share-picker .entry').waitFor();
   await shareSearch.clear();
-  await button('Received').click();
+  await page.evaluate(()=>{
+    window.slides=[];
+    document.addEventListener('animationstart',e=>window.slides.push(e.animationName));
+  });
+  const slide=async(name,preview)=>{
+    await button(name).click();
+    if(process.env.TF_MOTION_PREVIEW&&preview){
+      await page.waitForFunction(()=>document.getAnimations().some(a=>a.animationName?.startsWith('slide-')));
+      await page.evaluate(()=>document.getAnimations().forEach(a=>{if(a.effect.pseudoElement?.includes('share-content')){a.pause();a.currentTime=90}}));
+      await page.screenshot({path:process.env.TF_MOTION_PREVIEW+preview+'.png',animations:'allow'});
+      await page.evaluate(()=>document.getAnimations().forEach(a=>{if(a.effect.pseudoElement?.includes('share-content'))a.finish()}));
+    }
+    await page.waitForFunction(()=>!document.documentElement.dataset.slide);
+  };
+  await slide('Received','tab-next');
+  assert.ok(await page.evaluate(()=>window.slides.includes('slide-from-right')&&window.slides.includes('slide-to-left')));
+  await page.getByText('Nothing received yet').waitFor();
+  await slide(/^Share$/,'tab-previous');
+  assert.ok(await page.evaluate(()=>window.slides.includes('slide-from-left')&&window.slides.includes('slide-to-right')));
+  await page.locator('.share-picker .entry').waitFor();
+  await slide('Received');
   await page.getByText('Nothing received yet').waitFor();
   await button('Check for shares').click();
   await page.getByText('Nothing received yet').waitFor();
@@ -900,6 +920,15 @@ try {
   assert.deepEqual([income.payment_mode,income.counterparty,income.reference_id],['online','Employer','PAY-7']);
   assert.match(income.occurred_time,/^\d\d:\d\d$/);
   await page.locator('.sb-summary').getByText('₹749.75').waitFor();
+  // Turned digits must spell the same amount that screen readers get.
+  await page.waitForFunction(()=>[...document.querySelectorAll('.sb-summary .rolling')].every(amount=>{
+    const shown=[...amount.childNodes].map(node=>{
+      if(node.nodeType===3)return node.data;
+      const box=node.getBoundingClientRect(),strip=node.firstChild.getBoundingClientRect();
+      return String((box.top-strip.top)/box.height).slice(0,4).replace(/^(\d)(\.0.*)?$/,'$1');
+    }).join('');
+    return shown===amount.previousSibling.textContent;
+  }));
   // Other takes a typed name, which is offered as an option from then on.
   await button('Add entry').click();
   await page.getByLabel('Amount',{exact:true}).fill('1');
@@ -943,7 +972,7 @@ try {
   assert.equal((await personalCopies([food.id]))[0].category,'Food');
   console.log('Personal copy from the dialog and from the list passed.');
   assert.equal(await page.locator('.sb').getByText('Taxi').count(),0);
-  assert.equal(await page.locator('.sb progress').getAttribute('value'),'25025');
+  assert.equal(await page.locator('.sb-bar').getAttribute('aria-valuenow'),'25025');
   await page.reload();
   await page.locator('.sb-summary').getByText('₹749.75').waitFor();
   assert.equal(await page.locator('header .space-trigger').innerText(),'Home');
