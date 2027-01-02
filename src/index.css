@@ -309,7 +309,7 @@
 
 body:has(.new-dialog[open]) { overflow: hidden; }
 .flow .new-dialog {
-  margin: auto;
+  margin: auto !important; /* spacing utilities on a parent would pull it off centre */
   padding: 0;
   width: min(820px, 94vw);
   max-width: none;

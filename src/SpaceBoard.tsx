@@ -1,9 +1,13 @@
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useLayoutEffect, useState, useRef } from 'react'
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, ChartColumn, Check, ChevronDown, HandCoins, House, Pencil, Plus, Trash2, UserPlus, Users, WifiOff } from 'lucide-react'
 import type { Account, Transaction } from './storage'
 import { shareClient } from './cloudShares'
 import SpaceEntry from './SpaceEntry'
+import { useConfirm } from './useConfirm'
 import SpaceDialog from './SpaceDialog'
+import SpaceMembers from './SpaceMembers'
+import InviteDialog from './InviteDialog'
+import type { Role } from './spaceRoles'
 import SpaceArt from './SpaceArt'
 import { displayTime } from './ledgerFormat'
 import { money, personalAmount, personalCopy, today, type Entry } from './spaceLedger'
@@ -16,6 +20,16 @@ const monthName=(m:string)=>new Date(m+'-01T00:00').toLocaleDateString('en-IN',{
 const dayName=(d:string)=>d===today()?'Today':new Date(d+'T00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'})
 const signed=(n:number)=>n>0?'positive':n<0?'negative':'neutral'
 
+// Grow a panel out of the button that opened it, or shrink it back.
+function zoom(panel:HTMLElement|null,button:HTMLElement|null,closing=false){
+ if(!panel||!button||matchMedia('(prefers-reduced-motion:reduce)').matches)return
+ const from=button.getBoundingClientRect(),to=panel.getBoundingClientRect()
+ panel.style.transformOrigin=(from.left+from.width/2-to.left)+'px '+(from.top+from.height/2-to.top)+'px'
+ const frames=[{transform:'scale(.06)',opacity:0},{opacity:1,offset:.45},{transform:'none',opacity:1}]
+ return panel.animate(frames,closing?{duration:220,easing:'cubic-bezier(.4,0,1,1)',direction:'reverse',fill:'forwards'}
+   :{duration:380,easing:'cubic-bezier(.2,.8,.2,1)'})
+}
+
 export default function SpaceBoard({spaceName,sid,uid,account,select,onName,personalIds,addPersonal}:Props){
  const [board,setBoard]=useState<Board>()
  useEffect(()=>{if(board)onName(board.name)},[board,onName])
@@ -24,11 +38,26 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
  const [error,setError]=useState('')
  const [notice,setNotice]=useState('')
  const [view,setView]=useState<'overview'|'settle'|'reports'|'members'>('overview')
- const [dialog,setDialog]=useState<'edit'|'delete'>()
+ const [dialog,setDialog]=useState<'edit'|'delete'|'invite'>()
+ const panel=useRef<HTMLDivElement>(null)
+ const membersButton=useRef<HTMLButtonElement>(null)
+ const closing=useRef(false)
+ const [question,ask]=useConfirm()
+ useLayoutEffect(()=>{
+   if(view!=='members')return
+   const animation=zoom(panel.current,membersButton.current)
+   return ()=>animation?.cancel()
+ },[view])
+ async function back(){
+   if(closing.current)return
+   closing.current=true
+   const animation=view==='members'?zoom(panel.current,membersButton.current,true):undefined
+   await animation?.finished.catch(()=>{})
+   setView('overview');closing.current=false
+   animation?.cancel()
+ }
  const [editing,setEditing]=useState<Entry|'new'>()
  const [month,setMonth]=useState('')
- const [email,setEmail]=useState('')
- const [role,setRole]=useState('member')
  const scope=scopeFor(account.id,uid)
  const [offline,setOffline]=useState(!navigator.onLine)
  const [outbox,setOutbox]=useState<Queued[]>([])
@@ -101,7 +130,7 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
    try {
      await action(await shareClient(account,uid))
      if(exit){select('');return}
-     setEmail('');refresh()
+     refresh()
    } catch(e){
      const {message,code}=e as {message:string;code?:string}
      const problem=code==='PGRST204' ? 'The shared database needs its latest update before entries can be saved.'
@@ -169,19 +198,19 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
  const mine=stats.get(uid)??{income:0,expense:0}
  const canAdd=!!board&&board.role!=='viewer'
  const spentShare=income?Math.round(expense/income*100):0
- const roles= <><option value="member">Member</option><option value="viewer">Viewer</option>{owner&&<option value="admin">Admin</option>}</>
+ const roles:Role[]=owner?['member','viewer','admin']:['member','viewer']
  return <>
    <section className="sb">
     <div className="sb-head">
      <div className={'sb-identity '+(group?'group':'family')}>
       {board && <span className="sp-icon" aria-hidden="true">{group?<Users/>:<House/>}</span>}
       <div><h2>{board?.name||spaceName||'Shared space'}</h2>
-       <small>{board ? <>{group?'Group':'Family'} · <span className="capitalize">{board.role}</span> · {offline?'Offline':'Updates automatically'}</> : offline?'Offline':'Shared ledger'}</small></div>
+       <small>{board ? <>{group?'Group':'Family'} · <span className="capitalize">{board.role}</span>{offline?' · Offline':''}</> : offline?'Offline':'Shared ledger'}</small></div>
       {board && !offline && <div className="sb-tools">
        {owner && <><button aria-label="Edit space" title="Edit space" disabled={busy} onClick={()=>setDialog('edit')}><Pencil size={17}/></button>
        <button aria-label="Delete space" title="Delete space" className="negative" disabled={busy} onClick={()=>setDialog('delete')}><Trash2 size={17}/></button></>}
-       <button aria-label={(canAdd?'Add or view members':'View members')+(manager&&awaiting.length?', '+awaiting.length+' waiting for approval':'')}
-         title={canAdd?'Add or view members':'View members'} aria-pressed={view==='members'} onClick={()=>setView(view==='members'?'overview':'members')}>
+       <button ref={membersButton} aria-label={(canAdd?'Add or view members':'View members')+(manager&&awaiting.length?', '+awaiting.length+' waiting for approval':'')}
+         title={canAdd?'Add or view members':'View members'} aria-pressed={view==='members'} onClick={()=>view==='members'?void back():setView('members')}>
          {canAdd?<UserPlus size={18}/>:<Users size={18}/>}{manager&&awaiting.length>0&&<span className="sb-count" aria-hidden="true">{awaiting.length}</span>}</button>
       </div>}
      </div>
@@ -205,51 +234,14 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
     {!offline && !board && !busy && <div className="sb-retry"><button onClick={refresh}>Try again</button><button onClick={()=>select('')}>Open Personal</button></div>}
     {!offline && !!outbox.length && <details className="sb-card"><summary>{outbox.length} pending · Review offline entries</summary>
       {outbox.map(q=><div className="sb-line" key={q.draft.id}><span>{q.draft.note||q.draft.category} · {money(q.draft.amount_paise)}</span>
-       <button disabled={busy} onClick={async()=>{
-         if(confirm('Discard this local draft? This does not delete cloud entries.')){await discard(q);refresh()}
-       }}>Discard draft</button></div>)}</details>}
-    {board && !offline && <>
+       <button disabled={busy} onClick={()=>ask({title:'Discard draft?',text:'It is removed from this device only. Shared entries are not deleted.',action:'Discard',
+         run:async()=>{await discard(q);refresh()}})}>Discard draft</button></div>)}</details>}
+    {board && !offline && <div className="sb-panel" ref={panel} key={view==='members'?'members':'main'}>
      {view!=='overview' && <div className="sb-view">
-       <button aria-label="Back to overview" title="Back to overview" onClick={()=>setView('overview')}><ArrowLeft size={18}/></button>
+       <button aria-label="Back to overview" title="Back to overview" onClick={()=>void back()}><ArrowLeft size={18}/></button>
        <h3>{view==='members'?'Members':view==='reports'?'Reports':'Settle up'}</h3>
      </div>}
-     {view==='members' ? <fieldset disabled={busy||!!outbox.length} className="sb-columns">
-       <div className="sb-card">
-         <h3>{board.people.length} {board.people.length===1?'member':'members'}</h3>
-         {board.people.map(p=><div className="sb-line" key={p.id}>
-          <span>{p.email}{p.id===uid?' (you)':''}</span>
-          {manager && p.role!=='owner' && (owner||p.role!=='admin') ? <>
-            <select aria-label={'Role for '+p.email} value={p.role} onChange={e=>manage('role',p.id,e.target.value)}>{roles}</select>
-            <button className="negative" onClick={()=>confirm('Remove '+p.email+'? Past entries will stay.')&&manage('remove',p.id)}>Remove</button>
-          </>:<small>{p.role}</small>}
-         </div>)}
-         {!owner && <button className="negative" onClick={()=>confirm('Leave this space? You will lose access.')&&manage('leave')}>Leave space</button>}
-       </div>
-       {canAdd && <div className="sb-side">
-        {manager && awaiting.length>0 && <div className="sb-card">
-          <h3>Waiting for your approval</h3>
-          {awaiting.map(i=><div className="sb-line" key={i.id}><span>{i.email}<small>Suggested by {i.inviter} · {i.role}</small></span>
-            <button className="sb-primary" aria-label={'Approve '+i.email} onClick={()=>manage('approve',i.id)}>Approve</button>
-            <button aria-label={'Decline '+i.email} onClick={()=>confirm('Decline the request to invite '+i.email+'?')&&manage('cancel',i.id)}>Decline</button></div>)}
-        </div>}
-        <div className="sb-card">
-         <h3>Invite a member</h3>
-         <p>{manager?'Invitations appear in Spaces for verified accounts.':'The owner or an admin approves your request before the invitation is sent.'} Members can see each other’s emails and the entire shared history.</p>
-         <form onSubmit={async e=>{
-           e.preventDefault();setNotice('')
-           const address=email.trim()
-           if(!await manage('invite',address,role))setNotice(manager?'Invitation sent to '+address+'.':'Request sent. '+address+' will be invited once the owner or an admin approves.')
-         }}>
-           <label>Account email<input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label>
-           <div className="sb-between"><select aria-label="Invitation role" value={role} onChange={e=>setRole(e.target.value)}>{roles}</select>
-             <button className="sb-primary">{manager?'Invite':'Request invite'}</button></div>
-           <small>{role==='admin'?'Can edit all entries and manage members.':role==='viewer'?'Can view shared data only.':'Can add entries and edit their own.'}</small>
-         </form>
-         {board.pending.filter(i=>!manager||i.approved!==false).map(i=><div className="sb-line" key={i.id}><span>{i.email}<small>{i.approved===false?'Waiting for approval':'Invited'} · {i.role}</small></span>
-           <button onClick={()=>manage('cancel',i.id)}>{i.approved===false?'Withdraw':'Revoke'}</button></div>)}
-        </div>
-       </div>}
- </fieldset> : view==='settle' && group ? <Settlement people={board.people} entries={board.entries} person={person} uid={uid}
+     {view==='members' ? <SpaceMembers board={board} uid={uid} roles={roles} disabled={busy||!!outbox.length} add={()=>setDialog('invite')} manage={manage}/> : view==='settle' && group ? <Settlement people={board.people} entries={board.entries} person={person} uid={uid}
          disabled={blocked} viewer={board.role==='viewer'} payments={board.payments}
          respond={(pid,action,payee,amount)=>write(async c=>c.rpc('space_payment',{sid,pid,action,payee,amount}).throwOnError())}/>
      : view==='reports' ? <Reports group={board.group} manager={manager} entries={board.entries} person={person}
@@ -307,9 +299,9 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
                    {personalIds.has(e.id) ? <small className="sb-copied"><Check size={15}/>In Personal</small>
                      : personalAmount(e,group??false,uid)>0 && <button onClick={()=>copyToPersonal(e)}>Add {group?'my share ':''}to Personal</button>}
                    {(manager||board.role==='member'&&e.author_id===uid) && <><button disabled={busy||!e.revision} onClick={()=>setEditing(e)}>Edit</button>
-                   <button disabled={busy||!e.revision} className="negative" onClick={()=>confirm('Delete this shared entry for everyone?')&&write(async c=>
-                     c.from('space_transactions').delete().eq('space_id',sid).eq('id',e.id).eq('revision',e.revision).select('id').single().throwOnError()
-                   )}>Delete</button></>}</div>
+                   <button disabled={busy||!e.revision} className="negative" onClick={()=>ask({title:'Delete entry?',text:(e.note||e.counterparty||e.category)+' · '+money(e.amount_paise)+' will be deleted for everyone.',action:'Delete',busy:'Deleting…',
+                     run:()=>write(async c=>
+                       c.from('space_transactions').delete().eq('space_id',sid).eq('id',e.id).eq('revision',e.revision).select('id').single().throwOnError())})}>Delete</button></>}</div>
                </div>
              </details>)}
            </div>)}
@@ -335,9 +327,18 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
          </div>
        </div>
      </>}
-    </>}
+    </div>}
    </section>
-   {board && dialog && !offline && <SpaceDialog mode={dialog} name={board.name} close={()=>setDialog(undefined)}
+   {question}
+   {board && dialog==='invite' && !offline && <InviteDialog roles={roles} manager={manager} close={()=>setDialog(undefined)}
+     invite={async(address,role)=>{
+       setNotice('')
+       const problem=await manage('invite',address,role)
+       if(problem)setError('')
+       else setNotice(manager?'Invitation sent to '+address+'.':'Request sent. '+address+' will be invited once the owner or an admin approves.')
+       return problem
+     }}/>}
+   {board && (dialog==='edit'||dialog==='delete') && !offline && <SpaceDialog mode={dialog} name={board.name} close={()=>setDialog(undefined)}
      rename={async name=>{
        const problem=await write(async c=>c.from('spaces').update({name}).eq('id',sid).select('id').single().throwOnError())
        if(problem)setError('')

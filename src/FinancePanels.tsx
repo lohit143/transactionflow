@@ -1,16 +1,18 @@
 import { useState } from 'react'
 import { Download, Pencil, Trash2 } from 'lucide-react'
+import { useConfirm } from './useConfirm'
 import { byMonth, exportReport, settlement, type Budget, type Payment } from './spaceFinance'
 import { money, paise, today, type Entry, type Person } from './spaceLedger'
 
 type Shared={entries:Entry[]; person:(id:string)=>string; disabled:boolean}
 type SettlementProps=Shared & {
  uid:string; people:Person[]; payments:Payment[]; viewer:boolean
- respond:(pid:string,action:string,payee?:string,amount?:number)=>void
+ respond:(pid:string,action:string,payee?:string,amount?:number)=>Promise<string|undefined>
 }
 
 export function Settlement({uid,people,entries,payments,person,disabled,viewer,respond}:SettlementProps){
  const [values,setValues]=useState<Record<string,string>>({})
+ const [question,ask]=useConfirm()
  const pending=payments.some(p=>p.status==='pending')
  let plan
  try { plan=settlement(entries,payments) }
@@ -26,6 +28,7 @@ export function Settlement({uid,people,entries,payments,person,disabled,viewer,r
    ])
  }
  return <div className="sb-columns">
+   {question}
    <div className="sb-card">
      <div className="sb-between"><h3>Settle up</h3>
        <button onClick={download}><Download size={15}/>CSV</button></div>
@@ -41,9 +44,13 @@ export function Settlement({uid,people,entries,payments,person,disabled,viewer,r
         {(!active(t.from)||!active(t.to)) ? <small>Reinvite the former member to record this payment.</small> :
          t.from===uid && !viewer && !pending && <form onSubmit={e=>{
            e.preventDefault()
-           if(valid && !disabled && confirm('Record '+money(paise(value))+' already paid to '+person(t.to)+'?')){
-             respond(crypto.randomUUID(),'record',t.to,paise(value));setValues({})
-           }
+           const id=crypto.randomUUID()
+           if(valid && !disabled)ask({title:'Record payment?',text:'You already paid '+money(paise(value))+' to '+person(t.to)+'.',action:'Record',busy:'Recording…',safe:true,
+             run:async()=>{
+               const problem=await respond(id,'record',t.to,paise(value))
+               if(!problem)setValues({})
+               return problem
+             }})
          }}>
            <label>Amount paid (₹)<input inputMode="decimal" value={value} onChange={e=>setValues({...values,[t.to]:e.target.value})}/></label>
            <button className="sb-primary" disabled={!valid||disabled}>Record payment</button>
@@ -61,7 +68,7 @@ export function Settlement({uid,people,entries,payments,person,disabled,viewer,r
        <p>{person(p.payer)} → {person(p.recipient)}</p><small>{new Date(p.created_at).toLocaleString()}</small>
        {p.status==='pending' && <div className="sb-tabs">
         {p.recipient===uid && <>
-          <button disabled={disabled} onClick={()=>confirm('Confirm you received '+money(p.amount_paise)+'?')&&respond(p.id,'confirmed')}>Confirm receipt</button>
+          <button disabled={disabled} onClick={()=>ask({title:'Payment received?',text:'You received '+money(p.amount_paise)+' from '+person(p.payer)+'.',action:'Confirm',busy:'Confirming…',safe:true,run:()=>respond(p.id,'confirmed')})}>Confirm receipt</button>
           <button disabled={disabled} onClick={()=>respond(p.id,'declined')}>Decline</button></>}
         {p.payer===uid && <button disabled={disabled} onClick={()=>respond(p.id,'cancelled')}>Cancel payment</button>}
        </div>}
@@ -75,6 +82,7 @@ export function Reports({group,manager,entries,budgets,disabled,save,person}:Rep
  const [month,setMonth]=useState(today().slice(0,7))
  const [amount,setAmount]=useState('')
  const [changing,setChanging]=useState(false)
+ const [question,ask]=useConfirm()
  const period=month+'-01'
  const limit=budgets.find(b=>b.period===period)?.amount_paise??0
  const selected=entries.filter(e=>e.occurred_on.startsWith(month))
@@ -96,13 +104,14 @@ export function Reports({group,manager,entries,budgets,disabled,save,person}:Rep
    ])
  }
  return <div className="sb-columns">
+  {question}
   <div className="sb-card"><div className="sb-between"><h3>Monthly budget</h3>
    <input aria-label="Report month" type="month" value={month} onChange={e=>{if(e.target.value){setMonth(e.target.value);setAmount('');setChanging(false)}}}/></div>
    <div className="budget-meter">
      <div className="budget-head"><p><strong>{money(spent)}</strong> spent {limit>0?'of '+money(limit):''}</p>
       {manager && limit>0 && !changing && <div className="sb-tools">
        <button type="button" aria-label="Update budget" title="Update budget" disabled={disabled} onClick={()=>{setAmount(String(limit/100));setChanging(true)}}><Pencil size={16}/></button>
-       <button type="button" aria-label="Delete budget" title="Delete budget" className="negative" disabled={disabled} onClick={()=>confirm('Delete the budget for this month?')&&save(period,0)}><Trash2 size={16}/></button>
+       <button type="button" aria-label="Delete budget" title="Delete budget" className="negative" disabled={disabled} onClick={()=>ask({title:'Delete budget?',text:'The budget for this month is removed. Entries are not affected.',action:'Delete',busy:'Deleting…',run:()=>save(period,0)})}><Trash2 size={16}/></button>
       </div>}</div>
      {limit>0 && <><progress aria-label="Budget used" max={limit} value={spent}/>
        <p className={spent>limit?'negative':'positive'}>{money(Math.abs(limit-spent))} {spent>limit?'over budget':'remaining'} · {Math.round(spent/limit*100)}% used</p></>}

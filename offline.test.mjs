@@ -562,6 +562,7 @@ try {
   const limits = [];
   await context.route('https://*.supabase.co/rest/v1/space_budgets**',route=>route.fulfill({json:limits}));
   const receipts=[];
+  let guestRole='member',removed=0;
   const suggested=[{id:'i1',email:'friend@example.org',role:'member',approved:false,inviter:'guest@example.org'}];
   await context.route('https://*.supabase.co/rest/v1/space_payments**',route=>route.fulfill({json:receipts}));
   await context.route('https://*.supabase.co/rest/v1/rpc/space_*', route=>{
@@ -576,9 +577,18 @@ try {
       limits.splice(0,limits.length,...limits.filter(b=>b.period!==month_start),...(amount?[{period:month_start,amount_paise:amount}]:[]));
       return route.fulfill({status:204,body:''});
     }
-    const people=[{id:'new-user',email:profile,role:'owner'},{id:'guest',email:'guest@example.org',role:'member'}];
+    const people=[{id:'new-user',email:profile,role:'owner'},{id:'guest',email:'guest@example.org',role:guestRole}];
     if(route.request().url().endsWith('space_manage')){
-      const {op,target}=route.request().postDataJSON();
+      const {op,target,level_name}=route.request().postDataJSON();
+      if(op==='remove'){
+        assert.equal(target,'guest');removed++;
+        return route.fulfill({status:204,body:''});
+      }
+      if(op==='role'||op==='invite'){
+        if(op==='role')guestRole=level_name;
+        else suggested.push({id:'i2',email:target,role:level_name,approved:true,inviter:profile});
+        return route.fulfill({status:204,body:''});
+      }
       if(op==='delete'){
         assert.equal(target,'Our home');
         spaces.splice(spaces.findIndex(s=>s.name===target),1);
@@ -662,8 +672,8 @@ try {
   }
   receipts.push({id:'p1',payer:'guest',recipient:'new-user',amount_paise:300,status:'pending',created_at:new Date().toISOString()});
   notifySpace();
-  page.once('dialog',dialog=>dialog.accept());
   await button('Confirm receipt').click();
+  await page.getByRole('alertdialog',{name:'Payment received?'}).getByRole('button',{name:'Confirm'}).click();
   await page.getByText('Owes ₹4.51').waitFor();
   receipts.push({...receipts[0],id:'p2',amount_paise:451});
   notifySpace();
@@ -736,11 +746,39 @@ try {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await button('Add or view members, 1 waiting for approval').click();
   await page.getByText('2 members').waitFor();
-  await page.getByLabel('Account email').waitFor();
+  assert.equal(await page.getByText('Updates automatically').count(),0);
   await page.getByText('Suggested by guest@example.org').waitFor();
   await button('Approve friend@example.org').click();
   await page.getByText('Waiting for your approval').waitFor({state:'detached'});
-  await page.getByText('Invited · member').waitFor();
+  await page.getByText('Invited · Member').waitFor();
+  // The role is a tag that expands to the other roles.
+  await button('Role for guest@example.org, Member').click();
+  await button('Change role to Viewer').click();
+  await button('Role for guest@example.org, Viewer').waitFor();
+  await button('Remove guest@example.org').waitFor();
+  // Phones get the invitation form as a sheet resting on the bottom edge.
+  await button('Add new').click();
+  const sheet=page.getByRole('dialog',{name:'Invite a member'});
+  await page.waitForFunction(()=>{const d=document.querySelector('.sheet-dialog');return d&&!d.getAnimations().length&&Math.abs(d.getBoundingClientRect().bottom-innerHeight)<1});
+  await page.getByLabel('Account email').fill('cousin@example.org');
+  await sheet.getByRole('button',{name:'Viewer'}).click();
+  await button('Send invitation').click();
+  await sheet.waitFor({state:'detached'});
+  await page.getByText('Invitation sent to cousin@example.org.').waitFor();
+  await page.getByText('Invited · Viewer').waitFor();
+  // Removing someone asks in the app's own dialog first.
+  const removal=page.getByRole('alertdialog',{name:'Remove member?'});
+  await button('Remove guest@example.org').click();
+  await removal.getByText('guest@example.org will lose access').waitFor();
+  await removal.getByRole('button',{name:'Cancel'}).click();
+  await removal.waitFor({state:'detached'});
+  assert.equal(removed,0);
+  await button('Remove guest@example.org').click();
+  await removal.getByRole('button',{name:'Remove'}).click();
+  await removal.waitFor({state:'detached'});
+  assert.equal(removed,1);
+  await button('Back to overview').click();
+  await page.locator('.sb-summary').waitFor();
   await openPersonal();
   spaces.push({id:'home',kind:'family',name:'Home',owner_id:'new-user',space_members:[]});
   await button('Spaces, Personal').click();
@@ -757,11 +795,32 @@ try {
   await button(/^Save (expense|transaction)$/).click();
   await button('Add entry').click();
   await page.getByLabel('Amount',{exact:true}).fill('250.25');
-  await page.getByLabel('Category',{exact:true}).fill('Food');
+  const category=page.getByRole('combobox',{name:/^Category/});
+  await category.fill('foo');
+  await page.getByRole('option',{name:'Food'}).click();
+  assert.equal(await category.inputValue(),'Food');
   await button(/^Save (expense|transaction)$/).click();
   const income=sharedLedger.find(e=>e.kind==='income');
   assert.deepEqual([income.payment_mode,income.counterparty,income.reference_id],['online','Employer','PAY-7']);
   assert.match(income.occurred_time,/^\d\d:\d\d$/);
+  await page.locator('.sb-summary').getByText('₹749.75').waitFor();
+  // Other takes a typed name, which is offered as an option from then on.
+  await button('Add entry').click();
+  await page.getByLabel('Amount',{exact:true}).fill('1');
+  await category.click();
+  await page.getByRole('option',{name:/^Other/}).click();
+  await page.getByLabel('Other category').fill('Gym');
+  await button(/^Save (expense|transaction)$/).click();
+  await page.locator('.sb-summary').getByText('₹748.75').waitFor();
+  assert.equal(sharedLedger.at(-1).category,'Gym');
+  await button('Add entry').click();
+  await category.fill('gy');
+  await page.getByRole('option',{name:'Gym'}).click();
+  assert.equal(await category.inputValue(),'Gym');
+  assert.equal(await page.getByLabel('Other category').count(),0);
+  await button('Close dialog').click();
+  sharedLedger.pop();
+  await page.reload();
   await page.locator('.sb-summary').getByText('₹749.75').waitFor();
   const personalCopies=ids=>page.evaluate(ids=>new Promise((resolve,reject)=>{
     const open=indexedDB.open('TransactionDB');
@@ -813,8 +872,8 @@ try {
   await page.getByLabel('Budget (₹)').fill('600');
   await page.getByRole('button',{name:'Update',exact:true}).click();
   await page.getByText(/₹349.75 remaining/).waitFor();
-  page.once('dialog',d=>d.accept());
   await button('Delete budget').click();
+  await page.getByRole('alertdialog',{name:'Delete budget?'}).getByRole('button',{name:'Delete'}).click();
   await page.getByLabel('Budget (₹)').waitFor();
   assert.equal(await button('Update budget').count(),0);
   const report=page.waitForEvent('download');

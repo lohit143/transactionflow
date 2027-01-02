@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useForm, type SubmitHandler } from 'react-hook-form';
+import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
+import CategoryField from './CategoryField';
 import { v4 as uuidv4 } from 'uuid';
 import { ArrowDownLeft, ArrowUpRight, Banknote, CalendarDays, Check, ChevronDown, Clock3, Search, Smartphone, Wallet, X } from 'lucide-react';
 import { formatCurrentTime, localDay, twoDigits } from './ledgerFormat';
@@ -58,13 +59,14 @@ export default function TransactionForm({
     onDismiss();
   };
 
-  const { register, handleSubmit, watch, setValue, clearErrors, formState: { errors, isSubmitting } } = useForm<Fields>({
+  const { control, register, handleSubmit, watch, setValue, clearErrors, formState: { errors, isSubmitting } } = useForm<Fields>({
     defaultValues: {
       date: localDay(),
       type: 'debit',
       paymentMode: '',
       time: formatCurrentTime(),
       counterparty: '',
+      category: '',
       ...initial,
     }
   });
@@ -182,11 +184,9 @@ export default function TransactionForm({
 
   const suggestions = [...new Set([...commonCategories, ...categories.map(item => item.trim()).filter(Boolean)])];
   const categoryField = (
-    <div className={expenseOnly ? undefined : 'space-category'}>
-      <label htmlFor="category">Category</label>
-      <input id="category" list="category-list" maxLength={50} autoComplete="off" placeholder="e.g. Groceries" {...register('category')}/>
-      <datalist id="category-list">{suggestions.map(item => <option key={item}>{item}</option>)}</datalist>
-    </div>
+    <Controller name="category" control={control} render={({ field }) =>
+      <CategoryField className={expenseOnly ? undefined : 'space-category'} options={suggestions}
+        value={field.value ?? ''} onChange={field.onChange}/>}/>
   );
 
   const counterpartyField = register('counterparty');
