@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { Download, Pencil, Trash2 } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { ArrowDownLeft, ArrowUpRight, ChevronRight, Download, Pencil, Trash2, Wallet } from 'lucide-react'
+import './reports.css'
 import { useConfirm } from './useConfirm'
 import { byMonth, exportReport, settlement, type Budget, type Payment } from './spaceFinance'
 import { money, paise, today, type Entry, type Person } from './spaceLedger'
@@ -80,6 +81,7 @@ export function Settlement({uid,people,entries,payments,person,disabled,viewer,r
 type ReportProps=Shared & {group:boolean; manager:boolean;budgets:Budget[]; save:(date:string,amount:number)=>Promise<string|undefined>}
 export function Reports({group,manager,entries,budgets,disabled,save,person}:ReportProps){
  const [month,setMonth]=useState(today().slice(0,7))
+ const picker=useRef<HTMLInputElement>(null)
  const [amount,setAmount]=useState('')
  const [changing,setChanging]=useState(false)
  const [question,ask]=useConfirm()
@@ -103,18 +105,26 @@ export function Reports({group,manager,entries,budgets,disabled,save,person}:Rep
     ...months.map(([m,row])=>[m,row.income/100,row.expense/100,(row.income-row.expense)/100])
    ])
  }
- return <div className="sb-columns">
+ const monthLabel=(m:string)=>new Date(m+'-01T00:00:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'})
+ function selectMonth(m:string){
+   if(!m || m===month)return
+   setMonth(m);setAmount('');setChanging(false)
+ }
+ const over=spent>limit
+ return <div className="sb-columns reports">
   {question}
-  <div className="sb-card"><div className="sb-between"><h3>Monthly budget</h3>
-   <input aria-label="Report month" type="month" value={month} onChange={e=>{if(e.target.value){setMonth(e.target.value);setAmount('');setChanging(false)}}}/></div>
-   <div className="budget-meter">
-     <div className="budget-head"><p><strong>{money(spent)}</strong> spent {limit>0?'of '+money(limit):''}</p>
+  <section className="sb-card"><div className="sb-between"><h3>Monthly budget</h3>
+   <input ref={picker} aria-label="Report month" type="month" value={month} onChange={e=>selectMonth(e.target.value)}/></div>
+   <div className="report-budget">
+     <div className="budget-head"><div><small>Total spent</small><strong>{money(spent)}</strong></div>
       {manager && limit>0 && !changing && <div className="sb-tools">
        <button type="button" aria-label="Update budget" title="Update budget" disabled={disabled} onClick={()=>{setAmount(String(limit/100));setChanging(true)}}><Pencil size={16}/></button>
        <button type="button" aria-label="Delete budget" title="Delete budget" className="negative" disabled={disabled} onClick={()=>ask({title:'Delete budget?',text:'The budget for this month is removed. Entries are not affected.',action:'Delete',busy:'Deleting…',run:()=>save(period,0)})}><Trash2 size={16}/></button>
       </div>}</div>
-     {limit>0 && <><progress aria-label="Budget used" max={limit} value={spent}/>
-       <p className={spent>limit?'negative':'positive'}>{money(Math.abs(limit-spent))} {spent>limit?'over budget':'remaining'} · {Math.round(spent/limit*100)}% used</p></>}
+     {limit>0 ? <>
+       <div className="sb-between"><small>Budget {money(limit)}</small><b className={over?'negative':''}>{Math.round(spent/limit*100)}% used</b></div>
+       <div className="report-track" aria-hidden="true"><i style={{width:Math.min(100,100*spent/limit)+'%',background:over?'var(--red)':'var(--green)'}}/></div>
+       <p className={over?'negative':'positive'}>{money(Math.abs(limit-spent))} {over?'over budget':'remaining'}</p></> : <small>No budget set for this month</small>}
    </div>
    {manager && (!limit||changing) && <form className="budget-form" onSubmit={async e=>{
      e.preventDefault()
@@ -124,24 +134,32 @@ export function Reports({group,manager,entries,budgets,disabled,save,person}:Rep
      {changing && <button type="button" disabled={disabled} onClick={()=>{setAmount('');setChanging(false)}}>Cancel</button>}
      <button disabled={disabled||!paise(amount)} className="sb-primary">{changing?'Update':'Save'}</button>
    </form>}
-   <h3>Where it went</h3>
+   <h3 className="report-breakdown">Spending by category</h3>
    {!spent && <p>No expenses this month.</p>}
-   {[...parts].sort((a,b)=>b[1]-a[1]).map(([category,n])=><div className="sb-line" key={category}>
-     <span>{category}</span><small>{Math.round(n/spent*100)}%</small><strong>{money(n)}</strong>
+   {[...parts].sort((a,b)=>b[1]-a[1]).map(([category,n],index)=><div className="report-category" key={category}>
+     <div className="sb-between"><span>{category}</span><small>{Math.round(n/spent*100)}%</small><b>{money(n)}</b></div>
+     <div className="report-track" aria-hidden="true"><i style={{width:n/spent*100+'%',background:['#407dee','#12a88f','#9766df','#dd9132'][index%4]}}/></div>
    </div>)}
-  </div>
-  <div className="sb-card">
+  </section>
+  <section className="sb-card">
    <div className="sb-between"><h3>Monthly trends</h3><button onClick={download}><Download size={16}/>Export CSV</button></div>
-   <p>Includes the selected month’s entries, its year and all monthly totals. Settlements are excluded from spending.</p>
-   <div className="budget-meter">
-    <small>{month.slice(0,4)} · {group?'Total spending':'Net savings'}</small>
+   <div className="report-year">
+    <small><Wallet size={16}/>{month.slice(0,4)} · {group?'Total spending':'Net savings'}</small>
     <strong>{money(group?annual.expense:annual.income-annual.expense)}</strong>
-    {!group && <small>Income {money(annual.income)} · Expenses {money(annual.expense)}</small>}
+    {!group && <div><div><small><ArrowDownLeft size={16}/>Income</small>{money(annual.income)}</div>
+      <div><small><ArrowUpRight size={16}/>Expenses</small>{money(annual.expense)}</div></div>}
    </div>
-   {months.map(([m,row])=><div className="sb-line" key={m}>
-    <span>{m}<small>{!group && 'Income '+money(row.income)+' · '}Spent {money(row.expense)}</small></span>
-    <strong>{group?money(row.expense):money(row.income-row.expense)}</strong>
-   </div>)}
-  </div>
+   <div className="report-history">
+    {months.map(([m,row])=><button key={m} aria-pressed={month===m} onClick={()=>{
+      selectMonth(m)
+      picker.current?.focus()
+    }}>
+     <span>{monthLabel(m)}<small>{!group && 'Income '+money(row.income)+' · '}Spent {money(row.expense)}</small></span>
+     <b className={group?'':row.income<row.expense?'negative':'positive'}>{group?money(row.expense):money(row.income-row.expense)}</b>
+     <ChevronRight size={16}/>
+    </button>)}
+   </div>
+   <p>CSV includes entries for {monthLabel(month)}, annual totals for {month.slice(0,4)} and all monthly totals. Spending excludes settlements.</p>
+  </section>
  </div>
 }

@@ -41,17 +41,19 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
  const [dialog,setDialog]=useState<'edit'|'delete'|'invite'>()
  const panel=useRef<HTMLDivElement>(null)
  const membersButton=useRef<HTMLButtonElement>(null)
+ const reportsButton=useRef<HTMLButtonElement>(null)
+ const origin=view==='members'?membersButton:view==='reports'?reportsButton:null
  const closing=useRef(false)
  const [question,ask]=useConfirm()
  useLayoutEffect(()=>{
-   if(view!=='members')return
-   const animation=zoom(panel.current,membersButton.current)
+   if(!origin)return
+   const animation=zoom(panel.current,origin.current)
    return ()=>animation?.cancel()
- },[view])
+ },[origin])
  async function back(){
    if(closing.current)return
    closing.current=true
-   const animation=view==='members'?zoom(panel.current,membersButton.current,true):undefined
+   const animation=origin?zoom(panel.current,origin.current,true):undefined
    await animation?.finished.catch(()=>{})
    setView('overview');closing.current=false
    animation?.cancel()
@@ -214,11 +216,11 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
          {canAdd?<UserPlus size={18}/>:<Users size={18}/>}{manager&&awaiting.length>0&&<span className="sb-count" aria-hidden="true">{awaiting.length}</span>}</button>
       </div>}
      </div>
-     {board && !offline && view==='overview' && <div className="sb-actions">
+     {board && !offline && (view==='overview'||view==='reports') && <div className="sb-actions" inert={view==='reports'}>
       {canAdd && <button className="sb-primary" disabled={busy} onClick={()=>setEditing('new')}>
        <Plus size={17}/>{group?'Add expense':'Add entry'}</button>}
       {group && <button onClick={()=>setView('settle')}><HandCoins size={17}/>Settle up</button>}
-      <button onClick={()=>setView('reports')}><ChartColumn size={17}/>Reports</button>
+      <button ref={reportsButton} onClick={()=>setView('reports')}><ChartColumn size={17}/>Reports</button>
      </div>}
     </div>
     {error && !offline && <p role="alert">{error}</p>}
@@ -236,7 +238,7 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
       {outbox.map(q=><div className="sb-line" key={q.draft.id}><span>{q.draft.note||q.draft.category} · {money(q.draft.amount_paise)}</span>
        <button disabled={busy} onClick={()=>ask({title:'Discard draft?',text:'It is removed from this device only. Shared entries are not deleted.',action:'Discard',
          run:async()=>{await discard(q);refresh()}})}>Discard draft</button></div>)}</details>}
-    {board && !offline && <div className="sb-panel" ref={panel} key={view==='members'?'members':'main'}>
+    {board && !offline && <div className="sb-panel" ref={panel} key={view}>
      {view!=='overview' && <div className="sb-view">
        <button aria-label="Back to overview" title="Back to overview" onClick={()=>void back()}><ArrowLeft size={18}/></button>
        <h3>{view==='members'?'Members':view==='reports'?'Reports':'Settle up'}</h3>
@@ -268,7 +270,7 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
          </dl>
        </div>
        <div className="sb-columns">
-         <div className="sb-card"><div className="sb-card-head"><h3>Activity</h3>
+         <div className="sb-card sb-activity"><div className="sb-card-head"><h3>Activity</h3>
              {entries.length>0 && <small>{entries.length} {entries.length===1?'entry':'entries'}</small>}</div>
            {!entries.length && <div className="sb-empty">
              <SpaceArt type={group?'group':'family'}/>
@@ -280,28 +282,38 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
                :canAdd && <button disabled={busy} onClick={()=>setEditing('new')}>Add the first {group?'expense':'entry'}</button>}
            </div>}
            {[...days].sort(([a],[b])=>b.localeCompare(a)).map(([day,list])=><div className="sb-day" key={day}>
-             <h4>{dayName(day)}</h4>
+             <h4><time dateTime={day}>{dayName(day)}</time>
+               <span>{group?'Spent':'Net'} <b>{money(list.reduce((sum,e)=>sum+(group||e.kind==='income'?1:-1)*e.amount_paise,0))}</b></span>
+             </h4>
              {list.map(e=><details key={e.id}>
                <summary className="sb-line">
-                 <i className={'sb-direction '+(e.kind==='income'?'positive':'neutral')}>{e.kind==='income'?<ArrowDownLeft size={17}/>:<ArrowUpRight size={17}/>}</i>
-                 <span>{e.note||e.counterparty||e.category}<small>{e.note||e.counterparty?e.category+' · ':''}{shortName(e.author_id)}{e.revision?'':' · Pending sync'}</small></span>
-                 <strong className={e.kind==='income'?'positive':undefined}>{e.kind==='income'?'+':'−'}{money(e.amount_paise)}</strong>
+                 <i className={'sb-direction '+(e.kind==='income'?'positive':'negative')}>{e.kind==='income'?<ArrowDownLeft size={19}/>:<ArrowUpRight size={19}/>}</i>
+                 <span>{e.note||e.counterparty||e.category}<small>{e.note||e.counterparty?e.category+' · ':''}{shortName(e.author_id)}
+                   {e.occurred_time && <time> · {displayTime(e.occurred_time)}</time>}
+                   {!e.revision && <em>Pending sync</em>}</small></span>
+                 <strong className={e.kind==='income'?'positive':'negative'}>{e.kind==='income'?'+':'−'}{money(e.amount_paise)}</strong>
                  <ChevronDown size={16} className="sb-chevron"/>
                </summary>
                <div className="sb-detail">
-                 <p>{e.category}{group?' · '+e.method+' split':''} · Added by {person(e.author_id)}</p>
-                   {e.counterparty && <p>{e.kind==='income'?'Received from':'Paid to'} {e.counterparty}</p>}
-                   {(e.occurred_time||e.payment_mode) && <p className="first-letter:uppercase">{[e.occurred_time&&displayTime(e.occurred_time),e.payment_mode].filter(Boolean).join(' · ')}</p>}
-                   {e.reference_id && <p>Reference ID {e.reference_id}</p>}
-                 {group && Object.entries(e.paid).map(([id,v])=><p key={id}>{person(id)} paid {money(v)}</p>)}
-                 {group && Object.entries(e.portions).map(([id,v])=><p key={id}>{person(id)} · Share {money(v)}</p>)}
+                 <dl>
+                   <dt>Added by</dt><dd>{person(e.author_id)}</dd>
+                   {e.counterparty && <><dt>{e.kind==='income'?'Received from':'Paid to'}</dt><dd>{e.counterparty}</dd></>}
+                   {e.payment_mode && <><dt>Payment</dt><dd className="first-letter:uppercase">{e.payment_mode}</dd></>}
+                   {e.reference_id && <><dt>Reference ID</dt><dd>{e.reference_id}</dd></>}
+                   {group && <><dt>Split</dt><dd className="first-letter:uppercase">{e.method}</dd></>}
+                 </dl>
+                 {group && <div className="activity-split">
+                   <strong>Member</strong><strong>Paid</strong><strong>Share</strong>
+                   {Array.from(new Set([...Object.keys(e.paid),...Object.keys(e.portions)])).map(id=>
+                     <div key={id}><span>{person(id)}</span><span>{money(e.paid[id]??0)}</span><span>{money(e.portions[id]??0)}</span></div>)}
+                 </div>}
                  <div className="sb-row-actions">
                    {personalIds.has(e.id) ? <small className="sb-copied"><Check size={15}/>In Personal</small>
-                     : personalAmount(e,group??false,uid)>0 && <button onClick={()=>copyToPersonal(e)}>Add {group?'my share ':''}to Personal</button>}
-                   {(manager||board.role==='member'&&e.author_id===uid) && <><button disabled={busy||!e.revision} onClick={()=>setEditing(e)}>Edit</button>
+                     : personalAmount(e,group??false,uid)>0 && <button className="activity-copy" onClick={()=>copyToPersonal(e)}><Plus size={16}/>Add {group?'my share ':''}to Personal</button>}
+                   {(manager||board.role==='member'&&e.author_id===uid) && <><button disabled={busy||!e.revision} onClick={()=>setEditing(e)}><Pencil size={15}/>Edit</button>
                    <button disabled={busy||!e.revision} className="negative" onClick={()=>ask({title:'Delete entry?',text:(e.note||e.counterparty||e.category)+' · '+money(e.amount_paise)+' will be deleted for everyone.',action:'Delete',busy:'Deleting…',
                      run:()=>write(async c=>
-                       c.from('space_transactions').delete().eq('space_id',sid).eq('id',e.id).eq('revision',e.revision).select('id').single().throwOnError())})}>Delete</button></>}</div>
+                       c.from('space_transactions').delete().eq('space_id',sid).eq('id',e.id).eq('revision',e.revision).select('id').single().throwOnError())})}><Trash2 size={15}/>Delete</button></>}</div>
                </div>
              </details>)}
            </div>)}

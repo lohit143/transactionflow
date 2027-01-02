@@ -1,0 +1,39 @@
+.reports { font-variant-numeric:tabular-nums; }
+.reports .sb-card { box-shadow:0 3px 10px #0f285607; }
+.sb .reports h3 { margin:0; }
+.reports .sb-between { gap:8px; }
+.report-budget,.report-year { margin-top:18px; padding:20px; border-radius:14px; }
+.report-budget { background:var(--bg); }
+.report-budget strong,.report-year strong { display:block; font-size:clamp(24px,3vw,32px); letter-spacing:-.04em; line-height:1.25; margin:4px 0; }
+.report-budget .sb-between { margin-top:18px; font-size:13px; }
+.report-track { height:9px; border-radius:12px; background:var(--line); margin-top:8px; }
+.report-track i { display:block; border-radius:inherit; height:100%; }
+.sb .report-budget p { margin:10px 0 0; font-weight:600; }
+.sb .reports .budget-form { margin-top:16px; flex-wrap:wrap; }
+.sb .reports .report-breakdown { margin-top:24px; }
+.report-category { margin-top:18px; font-weight:600; }
+.report-category span { flex:1; }
+.report-category .report-track { height:6px; }
+.report-year { background:radial-gradient(ellipse at 100% 0%,#24578a,transparent 65%),#102d50; color:white; font-weight:600; }
+.sb .report-year small { display:flex; align-items:center; gap:6px; color:#d7e7ff; margin-bottom:4px; }
+.report-year>div { display:grid; grid-template-columns:1fr 1fr; gap:12px; border-top:1px solid #ffffff30; margin-top:18px; padding-top:14px; }
+.report-year>div svg { color:#70f1cc; }
+.report-year>div>div+div svg { color:#ffaca5; }
+.report-history { margin:16px 0; max-height:350px; overflow:auto; }
+.sb .report-history button { width:100%; text-align:left; padding:14px 10px; border-color:transparent; flex-wrap:nowrap; }
+.report-history span { flex:1; }
+.report-history small { margin-top:4px; }
+.report-history b { max-width:42%; }
+.sb .report-history button[aria-pressed=true] { background:color-mix(in srgb,#498eff 10%,var(--paper)); }
+.sb .report-history button:hover { border-color:#498eff; }
+.sb .reports section>p { margin:12px 0 0; line-height:1.55; }
+@media(max-width:480px){
+  .report-budget,.report-year { padding:15px; }
+  .sb .reports .budget-form label { flex-basis:100%; }
+  .reports section>.sb-between { flex-wrap:wrap; }
+  .reports input[type=month] { flex:1 0 174px; }
+  .reports .budget-head { flex-wrap:wrap; }
+}
+@media(prefers-reduced-motion:no-preference){
+  .report-track i { transition:width .3s ease; }
+}
