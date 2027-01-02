@@ -140,16 +140,18 @@ export function Reports({group,manager,entries,budgets,disabled,save,person}:Rep
  const year=month.slice(0,4)
  const trend=Array.from({length:12},(_,index)=>{
    const key=year+'-'+String(index+1).padStart(2,'0')
-   return {key,amount:months.find(([m])=>m===key)?.[1].expense??0}
+   const row=months.find(([m])=>m===key)?.[1]
+   return {key,amount:row?.expense??0,income:group?0:row?.income??0}
  })
- const peak=Math.max(1,...trend.map(item=>item.amount))
- const history=group?months.filter(([m])=>m!==month):months
- return <div className={'sb-columns reports'+(group?' trip-report':'')}>
+ const peak=Math.max(1,...trend.map(item=>Math.max(item.amount,item.income)))
+ const history=months.filter(([m])=>m!==month)
+ const monthlyIncome=trend.find(item=>item.key===month)?.income??0
+ return <div className={'sb-columns reports'+(group?' trip-report':' family-report')}>
   {question}
-  <section className="sb-card"><div className="sb-between"><h3>{group && <Wallet size={18}/>}Monthly budget</h3>
+  <section className="sb-card"><div className="sb-between"><h3><Wallet size={18}/>Monthly budget</h3>
    <input ref={picker} aria-label="Report month" type="month" value={month} onChange={e=>selectMonth(e.target.value)}/></div>
    <div className="report-budget">
-     <div className="budget-head"><div><small>{group?monthLabel(month)+' · '+selected.length+(selected.length===1?' expense':' expenses'):'Total spent'}</small><strong>{money(spent)}</strong></div>
+     <div className="budget-head"><div><small>{monthLabel(month)} · {group?selected.length+(selected.length===1?' expense':' expenses'):'Total spent'}</small><strong>{money(spent)}</strong></div>
       {manager && limit>0 && !changing && <div className="sb-tools">
        <button type="button" aria-label="Update budget" title="Update budget" disabled={disabled} onClick={()=>{setAmount(String(limit/100));setChanging(true)}}><Pencil size={16}/></button>
        <button type="button" aria-label="Delete budget" title="Delete budget" className="negative" disabled={disabled} onClick={()=>ask({title:'Delete budget?',text:'The budget for this month is removed. Entries are not affected.',action:'Delete',busy:'Deleting…',run:()=>save(period,0)})}><Trash2 size={16}/></button>
@@ -167,7 +169,7 @@ export function Reports({group,manager,entries,budgets,disabled,save,person}:Rep
      {changing && <button type="button" disabled={disabled} onClick={()=>{setAmount('');setChanging(false)}}>Cancel</button>}
      <button disabled={disabled||!paise(amount)} className="sb-primary">{changing?'Update':'Save'}</button>
    </form>}
-   <h3 className="report-breakdown">{group && <ChartPie size={18}/>}Spending by category</h3>
+   <h3 className="report-breakdown"><ChartPie size={18}/>Spending by category</h3>
    {!spent && <p>No expenses this month.</p>}
    {categories.map(([category,n],index)=><div className="report-category" key={category}>
      <div className="sb-between"><span>{category}</span><small>{Math.round(n/spent*100)}%</small><b>{money(n)}</b></div>
@@ -175,23 +177,27 @@ export function Reports({group,manager,entries,budgets,disabled,save,person}:Rep
    </div>)}
   </section>
   <section className="sb-card">
-   <div className="sb-between"><h3>{group && <ChartColumn size={18}/>}Monthly trends</h3><button onClick={download}><Download size={16}/>Export CSV</button></div>
+   <div className="sb-between"><h3><ChartColumn size={18}/>Monthly trends</h3><button onClick={download}><Download size={16}/>Export CSV</button></div>
    <div className="report-year">
     <small><Wallet size={16}/>{month.slice(0,4)} · {group?'Total spending':'Net savings'}</small>
     <strong>{money(group?annual.expense:annual.income-annual.expense)}</strong>
-    {group && <section className="year-bars" aria-label="Monthly spending">
-      {trend.map(({key,amount})=><button key={key} aria-pressed={key===month}
-        aria-label={monthLabel(key)+' spent '+money(amount)} title={monthLabel(key)+' · '+money(amount)}
-        onClick={()=>selectMonth(key)}>
-        <span><i style={{height:amount?Math.max(3,amount/peak*100)+'%':'0%'}}/></span>
-        {monthLabel(key).slice(0,3)}
-      </button>)}
-    </section>}
     {!group && <div><div><small><ArrowDownLeft size={16}/>Income</small>{money(annual.income)}</div>
       <div><small><ArrowUpRight size={16}/>Expenses</small>{money(annual.expense)}</div></div>}
+    <section className="year-bars" aria-label={group?'Monthly spending':'Monthly income and expenses'}>
+      {trend.map(({key,amount,income})=><button key={key} aria-pressed={key===month}
+        aria-label={monthLabel(key)+(group?'':' income '+money(income))+' spent '+money(amount)}
+        title={monthLabel(key)+(group?'':' · Income '+money(income))+' · Spent '+money(amount)}
+        onClick={()=>selectMonth(key)}>
+        <span>{!group && <i className="income-bar" style={{height:income?Math.max(3,income/peak*100)+'%':'0%'}}/>}
+          <i style={{height:amount?Math.max(3,amount/peak*100)+'%':'0%'}}/></span>
+        {monthLabel(key).slice(0,3)}
+      </button>)}
+    </section>
    </div>
-   {group && <p>Choose a month in the chart to see its expenses.</p>}
-   {group && !!history.length && <h4>Other months with activity</h4>}
+   {group ? <p>Choose a month in the chart to see its expenses.</p> :
+     <div className="month-readout" aria-live="polite"><span>{monthLabel(month)}<small>Income {money(monthlyIncome)} · Spent {money(spent)}</small></span>
+       <b className={monthlyIncome<spent?'negative':'positive'}>{money(monthlyIncome-spent)}</b></div>}
+   {!!history.length && <h4>Other months with activity</h4>}
    <div className="report-history">
     {history.map(([m,row])=><button key={m} aria-pressed={month===m} onClick={()=>{
       selectMonth(m)

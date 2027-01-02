@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { HardDrive, X } from 'lucide-react'
 import { decryptBackup, encryptBackup } from './backup'
 import type { forAccount, Transaction } from './storage'
 
@@ -81,7 +81,7 @@ export default function BackupDialog({ email, db, onClose, onRestore }: Props) {
   return <dialog ref={ref} className="new-dialog cloud-panel" aria-labelledby="backup-title"
     onCancel={e => { e.preventDefault(); if (!busy) onClose() }}>
     <div className="dialog-heading">
-      <h2 id="backup-title">Backup &amp; restore</h2>
+      <h2 id="backup-title"><HardDrive size={17} aria-hidden="true"/>Backup &amp; restore</h2>
       <button aria-label="Close backup" disabled={busy} onClick={onClose}><X size={18}/></button>
     </div>
     <div className="cloud-body">

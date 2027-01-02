@@ -1,0 +1,126 @@
+.flow .new-dialog {
+  --field-size: 38px;
+  border-radius: 16px;
+  box-shadow: 0 24px 72px #03163038, 0 4px 16px #03163014;
+  outline: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+@media (max-width: 640px) {
+  .flow .new-dialog.sheet-dialog { border-radius: 18px 18px 0 0; }
+}
+.flow .new-dialog::backdrop {
+  background: rgb(8 22 44 / 42%);
+  backdrop-filter: blur(5px);
+}
+.flow .new-dialog .dialog-heading {
+  padding: 10px 16px;
+  background: linear-gradient(110deg, var(--bg), var(--paper) 75%);
+  border-bottom: 1px solid var(--line);
+}
+.flow .new-dialog .dialog-heading h2,
+.flow .new-dialog .delete-heading h2 {
+  font-size: 16px;
+  letter-spacing: -.025em;
+  line-height: 1.3;
+}
+.flow .new-dialog .dialog-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.flow .new-dialog .dialog-heading h2 > svg {
+  box-sizing: content-box;
+  padding: 7px;
+  background: var(--button-tint);
+  color: var(--button-blue);
+  border-radius: 10px;
+  flex: none;
+}
+.flow .new-dialog .dialog-heading > button {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: var(--muted);
+}
+.flow .new-dialog .dialog-heading > button:hover {
+  background: var(--button-tint);
+  color: var(--button-blue);
+}
+.flow .new-dialog :is(.cloud-body,.csv-body,.sheet-body,.delete-body) {
+  padding: 16px;
+  gap: 12px;
+}
+.flow .new-dialog.sync-panel .cloud-body { padding-bottom: 0; }
+.flow .new-dialog .cloud-body form { gap: 12px; }
+.flow .new-dialog :is(input:not([type=checkbox],[type=radio],[type=file]),textarea,.choices,.clock-box) {
+  border-radius: 10px;
+}
+.flow .new-dialog :is(input:not([type=checkbox],[type=radio],[type=file]),textarea):focus-visible:not([aria-invalid=true]),
+.flow .entry-dialog .clock-box:focus-within {
+  border-color: var(--button-blue);
+  box-shadow: 0 0 0 3px var(--button-tint);
+}
+.flow .entry-dialog {
+  width: min(596px, calc(100vw - 24px));
+}
+.flow .entry-dialog .fields {
+  gap: 12px 14px;
+  padding: 15px 16px;
+}
+.flow .entry-dialog .fields :is(label[for],legend) {
+  font-size: 12px;
+  font-weight: 600;
+}
+.flow .entry-dialog .picker-title { margin: -3px 0 4px; }
+.flow .entry-dialog .picker-title button { padding: 4px 8px; font-size: 12px; }
+.flow .entry-dialog .date-box svg { top: 50%; transform: translateY(-50%); }
+.flow .entry-dialog .choices .chosen:has(input[value="debit" i]) { --choice: var(--red); }
+.flow .entry-dialog .choices .chosen:has(input[value="credit" i]) { --choice: var(--green); }
+.flow .entry-dialog .choices .chosen:has(input[type=radio]) {
+  color: var(--choice, var(--button-blue));
+  background: var(--paper);
+  box-shadow: 0 1px 4px #081d3b1c;
+  border-radius: 7px;
+}
+.flow .entry-dialog .extras-toggle {
+  gap: 10px;
+  padding: 11px 16px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.flow .entry-dialog .extras-toggle small { color: var(--muted); font-weight: 400; font-size: 12px; }
+.flow .entry-dialog .extras-toggle svg { margin-left: auto; }
+.flow .entry-dialog .extras-toggle:hover { background: var(--button-tint); }
+.flow .entry-dialog .transaction-form footer {
+  background: var(--bg);
+  padding: 10px 16px;
+  gap: 8px;
+}
+.flow .entry-dialog .transaction-form footer button {
+  min-height: 38px;
+  border-radius: 10px;
+}
+.flow .entry-dialog .transaction-form footer button.entry-cancel {
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--control-line);
+  box-shadow: 0 1px 2px #081d3b09;
+}
+.flow .entry-dialog .transaction-form footer button.entry-cancel:hover { background: var(--button-tint); }
+@media (max-width: 760px), (pointer: coarse) {
+  .flow .new-dialog { --field-size: 44px; }
+  .flow .new-dialog .dialog-heading > button { width: 40px; height: 40px; }
+  .flow .entry-dialog .picker-title button { padding-block: 7px; }
+  .flow .entry-dialog .transaction-form footer button { min-height: 44px; }
+}
+@media (max-width: 760px) {
+  .flow .entry-dialog .transaction-form footer:has(.entry-cancel) {
+    flex-flow: row wrap;
+    justify-content: flex-end;
+  }
+  .flow .entry-dialog .transaction-form footer:has(.entry-cancel) > span { flex-basis: 100%; }
+  .flow .entry-dialog .transaction-form footer:has(.entry-cancel) > span:empty { display: none; }
+  .flow .entry-dialog .transaction-form footer:has(.entry-cancel) button { width: auto; padding-inline: 10px; }
+}
+@media (max-width: 480px) {
+  .flow .entry-dialog .extras-toggle small { display: none; }
+}

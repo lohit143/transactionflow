@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { FileSpreadsheet, X } from 'lucide-react'
 import Papa from 'papaparse'
 import { shareFields, type forAccount, type StoredTransaction, type Transaction } from './storage'
 import { columns, parseEntry, reviewImport, value, type Choice } from './importReview'
@@ -49,7 +49,7 @@ export default function ImportDialog({file,db,close,reload}: Props) {
   const choose = (choice: Choice) => {setChoices([...choices,choice]); dialog.current?.scrollTo(0,0)}
   return <dialog ref={dialog} className="new-dialog csv-review" aria-labelledby="review-title"
     onCancel={e => {e.preventDefault(); if (!busy) close()}}>
-    <div className="dialog-heading"><h2 id="review-title">{conflict ? 'Compare transactions' : 'Review CSV import'}</h2>
+    <div className="dialog-heading"><h2 id="review-title"><FileSpreadsheet size={17} aria-hidden="true"/>{conflict ? 'Compare transactions' : 'Review CSV import'}</h2>
       <button aria-label="Cancel import" disabled={busy} onClick={close}><X size={18}/></button></div>
     <div className="csv-body">
       <small>{file.name} {plan && ' · ' + plan.batch.length + (plan.batch.length === 1 ? ' entry' : ' entries')}</small>

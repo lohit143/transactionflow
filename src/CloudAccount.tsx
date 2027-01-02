@@ -215,7 +215,7 @@ function Panel({ owner, onClose, sync, unified, signIn }: { signIn?: () => void;
   return <dialog ref={ref} className={'new-dialog cloud-panel' + (managing ? ' sync-panel' : '')} aria-labelledby="cloud-title"
     onCancel={e => { e.preventDefault(); if (!busy) onClose() }}>
     <div className="dialog-heading">
-      <h2 id="cloud-title">{owner ? 'Sync settings' : 'Reset password'}</h2>
+      <h2 id="cloud-title"><Cloud size={17} aria-hidden="true"/>{owner ? 'Sync settings' : 'Reset password'}</h2>
       {managing && <span className="connection-state" data-ready={online && !!connected}>
         {!online ? 'Offline' : connected ? 'Connected' : error ? 'Unverified' : 'Checking…'}
       </span>}

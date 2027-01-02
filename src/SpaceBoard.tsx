@@ -17,6 +17,32 @@ import { Reports,Settlement } from './FinancePanels'
 import { settlement } from './spaceFinance'
 import { ChartPie, Wallet, ReceiptText } from 'lucide-react'
 import './groupOverview.css'
+import './familyOverview.css'
+
+function FamilyLandscape(){
+ return <svg className="family-scene" viewBox="0 0 500 166" aria-hidden="true">
+   <circle cx="166" cy="55" r="46" fill="#90fff1" opacity=".09"/>
+   <circle cx="166" cy="55" r="29" fill="#ffe3a5"/>
+   <path fill="#549fb1" d="M0 165Q140 12 272 80T500 40V166Z"/>
+   <path fill="#28778b" d="M0 166Q87 66 210 112T500 59V166Z"/>
+   <path fill="#14546b" d="M0 166Q120 95 244 130T500 83V166Z"/>
+   {[85,126,155,351,380,441,471].map((x,i)=><g key={x} transform={`translate(${x} 145) scale(${.7+i%3*.21})`}>
+     <path fill={i%2?'#0c4359':'#216579'} d="M0-90 -18-44H-10L-28-10H28L10-44H18Z"/>
+     <path stroke="#09364d" strokeWidth="4" d="M0-48V5"/>
+   </g>)}
+   <path fill="#66acb9" d="M202 83 248 38 294 83V144H202Z"/>
+   <path fill="#32748e" d="M294 83H367V144H294Z"/>
+   <path fill="#123652" d="M248 38H322L378 87H294Z"/>
+   <path fill="#a9e2dc" d="M188 88 248 31 308 88H296L248 43 200 88Z"/>
+   <path fill="#15465e" d="M232 144V114a16 16 0 0 1 32 0v30"/>
+   <g fill="#ffdb90" stroke="#28516a" strokeWidth="3">
+     <circle cx="248" cy="75" r="10"/>
+     {[210,271,308,337].map(x=><rect key={x} x={x} y="101" width="16" height="22" rx="2"/>)}
+   </g>
+   <path fill="#0b374d" d="M0 166Q106 126 239 139L260 139Q340 140 500 112V166Z"/>
+   <path fill="#5593a1" d="M240 139Q265 150 223 166H268Q297 152 256 139Z"/>
+ </svg>
+}
 
 function GroupLandscape(){
  return <svg className="group-landscape" viewBox="0 0 600 150" aria-hidden="true">
@@ -236,7 +262,7 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
  const spentShare=income?Math.round(expense/income*100):0
  const roles:Role[]=owner?['member','viewer','admin']:['member','viewer']
  return <>
-   <section className={group?'sb group-board':'sb'}>
+   <section className={group?'sb group-board':'sb family-board'}>
     <div className="sb-head">
      <div className={'sb-identity '+(group?'group':'family')}>
       {board && <span className="sp-icon" aria-hidden="true">{group?<Users/>:<House/>}</span>}
@@ -285,8 +311,8 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
          save={(month_start,amount)=>write(async c=>c.rpc('space_budget',{sid,month_start,amount}).throwOnError())}/>
      : <>
        <div className="sb-summary">
-         {group && <GroupLandscape/>}
-         <div className="sb-total"><span>{group?<><Wallet size={17}/>Total spent</>:'Net savings'}</span><strong>{money(group?expense:income-expense)}</strong></div>
+         {group ? <GroupLandscape/> : <FamilyLandscape/>}
+         <div className="sb-total"><span><Wallet size={17}/>{group?'Total spent':'Net savings'}</span><strong>{money(group?expense:income-expense)}</strong></div>
          <div className="sb-period" role="group" aria-label="Period">
            <button aria-pressed={!month} onClick={()=>setMonth('')}>All time</button>
            <button aria-pressed={month===thisMonth} onClick={()=>setMonth(thisMonth)}>This month</button>
@@ -296,8 +322,8 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
            </select>}
          </div>
          <dl>
-           <div><dt>{group?'You paid':'Income'}</dt><dd>{money(group?mine.income:income)}</dd></div>
-           <div><dt>{group?'Your share':'Expenses'}</dt><dd>{money(group?mine.expense:expense)}</dd></div>
+           <div><dt>{group?'You paid':<><ArrowDownLeft size={16}/>Income</>}</dt><dd>{money(group?mine.income:income)}</dd></div>
+           <div><dt>{group?'Your share':<><ArrowUpRight size={16}/>Expenses</>}</dt><dd>{money(group?mine.expense:expense)}</dd></div>
            {group && <div><dt>{outstanding ? net<0?'You owe':net>0?'You get back':'Settled' : 'Paid − share'}</dt>
              <dd className={net<0?'due':'credit'}>{money(outstanding?Math.abs(net):net)}</dd></div>}
            {!group && income>0 && <div className="sb-ratio">
@@ -307,7 +333,7 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
          </dl>
        </div>
        <div className="sb-columns">
-         <div className="sb-card sb-activity"><div className="sb-card-head"><h3>{group && <ReceiptText size={18}/>}Activity</h3>
+         <div className="sb-card sb-activity"><div className="sb-card-head"><h3><ReceiptText size={18}/>Activity</h3>
              {entries.length>0 && <small>{entries.length} {entries.length===1?'entry':'entries'}</small>}</div>
            {!entries.length && <div className="sb-empty">
              <SpaceArt type={group?'group':'family'}/>
@@ -356,7 +382,7 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
            </div>)}
          </div>
          <div className="sb-side">
-           <div className="sb-card"><div className="sb-card-head"><h3>{group?<><Users size={18}/>{outstanding?'Member balances':'Paid and share'}</>:'By member'}</h3></div>
+           <div className="sb-card"><div className="sb-card-head"><h3><Users size={18}/>{group?(outstanding?'Member balances':'Paid and share'):'By member'}</h3>{!group && <small>Net savings</small>}</div>
              {group && !outstanding && <p>Paid minus share, before settlements.</p>}
              {[...stats].map(([id,v])=><div className="sb-line" key={id}>
                <i className="sb-avatar" aria-hidden="true">{person(id)[0]}</i>
@@ -367,10 +393,10 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
                  <strong className={signed(v.income-v.expense)}>{money(v.income-v.expense)}</strong>}
              </div>)}
            </div>
-           {categories.size>0 && <div className="sb-card"><div className="sb-card-head"><h3>{group && <ChartPie size={18}/>}Spending by category</h3></div>
+           {categories.size>0 && <div className="sb-card"><div className="sb-card-head"><h3><ChartPie size={18}/>Spending by category</h3></div>
              {[...categories].sort((a,b)=>b[1]-a[1]).map(([category,n])=>
                <div className="sb-category" key={category}>
-                 <div><span>{category}</span>{group && <small>{Math.round(n/expense*100)}%</small>}<strong>{money(n)}</strong></div>
+                 <div><span>{category}</span><small>{Math.round(n/expense*100)}%</small><strong>{money(n)}</strong></div>
                  <progress aria-label={category} value={n} max={expense}/>
                </div>)}
            </div>}

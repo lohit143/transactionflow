@@ -223,13 +223,13 @@ export default function TransactionForm({
   };
 
   return (
-    <dialog ref={dialogRef} className="new-dialog" aria-labelledby="new-heading"
+    <dialog ref={dialogRef} className="new-dialog entry-dialog" aria-labelledby="new-heading"
       onCancel={event => { event.preventDefault(); if (!isSubmitting) dismiss(); }}
       onClick={event => {
         if (event.target === event.currentTarget && !isSubmitting) dismiss();
       }}>
       <div className="dialog-heading">
-        <h2 id="new-heading">{title}</h2>
+        <h2 id="new-heading"><Wallet size={17} aria-hidden="true"/>{title}</h2>
         <button type="button" aria-label="Close dialog" disabled={isSubmitting} onClick={dismiss}><X size={20}/></button>
       </div>
     <form className="transaction-form" onSubmit={handleSubmit(onSubmit, triggerShake)}
@@ -324,7 +324,7 @@ export default function TransactionForm({
       </div>
       <button type="button" className="extras-toggle" aria-expanded={showExtras} aria-controls="optional-fields"
         onClick={() => setShowExtras(open => !open)}>
-        Optional details <ChevronDown size={16}/>
+        Optional details <small aria-hidden="true">Payment mode, reference &amp; notes</small><ChevronDown size={16}/>
       </button>
       <div id="optional-fields" className="fields extra">
         <fieldset>
@@ -435,6 +435,7 @@ export default function TransactionForm({
       <footer>
         <span role="status">{notice || hint}</span>
         {footerOption}
+        {!footerOption && <button className="entry-cancel" type="button" disabled={isSubmitting} onClick={dismiss}>Cancel</button>}
         <button type="submit" disabled={isSubmitting}><Check size={18}/>{isSubmitting ? 'Saving…' : submitLabel}</button>
       </footer>
     </form>

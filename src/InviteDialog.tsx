@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { UserPlus, X } from 'lucide-react'
 import { roleHelp, roleNames, type Role } from './spaceRoles'
 
 type Props = {
@@ -45,7 +45,7 @@ export default function InviteDialog({ roles, manager, close, invite }: Props) {
     onClick={event => { if (event.target === event.currentTarget && !pending) void dismiss() }}>
     <form onSubmit={event => { event.preventDefault(); void submit() }}>
       <div className="dialog-heading">
-        <h2 id="invite-title">Invite a member</h2>
+        <h2 id="invite-title"><UserPlus size={17} aria-hidden="true"/>Invite a member</h2>
         <button type="button" aria-label="Close invitation" disabled={pending} onClick={() => void dismiss()}><X size={19}/></button>
       </div>
       <div className="sheet-body">

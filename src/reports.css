@@ -80,3 +80,42 @@
 @media(prefers-reduced-motion:no-preference){
   .year-bars i { transition:height .3s ease; }
 }
+
+.family-report .sb-card { container-type:inline-size; --accent:var(--button-blue); }
+.family-report h3 { display:flex; gap:8px; align-items:center; }
+.family-report h3 svg { color:var(--green); }
+.flow .family-report .sb-between>button:enabled { background:var(--button-tint); color:var(--button-blue); border-color:var(--button-edge); }
+.flow .family-report .sb-between>button:enabled:hover { border-color:currentColor; }
+.family-report .report-budget {
+  background:repeating-radial-gradient(ellipse 55% 160% at 115% 110%,transparent 0 15px,#a4eaff18 16px,transparent 17px),
+    linear-gradient(115deg,#102b4e,#116572);
+  color:white;
+}
+.family-report .report-budget small,.family-report .report-budget .sb-tools button { color:#ddf9fa; }
+.family-report .report-budget .sb-tools { margin:0; }
+.family-report .report-budget .sb-tools button { background:#ffffff14; }
+.family-report .report-budget .sb-tools button:hover { background:#ffffff30; color:white; }
+.family-report .report-budget .negative { color:#ffbca9; }
+.family-report .report-budget .positive { color:#89f6d5; }
+.family-report .report-budget strong { font-size:clamp(28px,4vw,38px); }
+.family-report .report-budget .report-track { --red:#ff9b88; --green:#65ecc3; background:#ffffff30; }
+.family-report .report-category small { background:var(--bg); border-radius:7px; padding:3px 7px; }
+.family-report .report-year { background:var(--bg); color:var(--ink); padding:16px; }
+.family-report .report-year>div { border-color:var(--line); margin-top:12px; padding-top:12px; }
+.family-report .report-year small { color:var(--muted); }
+.family-report .report-year strong { font-size:26px; }
+.family-report .report-year>div svg { color:var(--green); }
+.family-report .report-year>div>div+div svg { color:var(--red); }
+.family-report .year-bars span { width:72%; gap:2px; height:88px; }
+.family-report .year-bars button i { background:#ee8069; border-radius:4px 4px 0 0; }
+.family-report .year-bars button i.income-bar { background:#13a585; }
+.family-report .report-budget .sb-tools button.negative { color:#ffc2b5; }
+.family-report .month-readout { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:16px; font-weight:600; }
+.month-readout small { margin-top:4px; }
+.family-report h4,.family-report .report-history+p { margin-top:16px; padding-top:14px; border-top:1px solid var(--line); }
+.family-report .report-history:empty { display:none; }
+@container (max-width:350px) {
+  .family-report .year-bars span { height:50px; }
+  .family-report .month-readout { flex-wrap:wrap; }
+  .family-report .sb-between { flex-wrap:wrap; }
+}
