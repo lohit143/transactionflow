@@ -641,7 +641,17 @@ try {
   await page.getByLabel('Auto sync spaces').uncheck();
   console.log('Private space broadcasts, receipt confirmation and automatic settlement update passed.');
   await button('Overview').click();
+  // Losing the connection during a sync must keep the saved board open.
+  let dropRequest;
+  const dropped = new Promise(resolve=>{dropRequest=resolve});
+  await context.route('https://*.supabase.co/rest/v1/rpc/space_people',async route=>{await dropped;await route.abort()},{times:1});
+  const interrupted = page.waitForRequest(/space_people/);
+  await button('Sync space').click();
+  await interrupted;
   await context.setOffline(true);
+  dropRequest();
+  await page.locator('summary.sb-line').filter({hasText:'Taxi'}).waitFor();
+  assert.equal(await page.getByText(/Cannot open this space/).count(),0);
   await page.getByText(/New entries stay on this device/).waitFor();
   await button('Add expense').click();
   await page.getByLabel('Amount (₹)').fill('5');

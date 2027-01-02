@@ -1,13 +1,18 @@
 import { useEffect, useState, useRef } from 'react'
-import { ArrowDownLeft, ArrowUpRight, Plus, RefreshCw, Users, Wallet } from 'lucide-react'
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, ChevronDown, House, Plus, RefreshCw, Users } from 'lucide-react'
 import type { Account } from './storage'
 import { shareClient } from './cloudShares'
 import SpaceEntry from './SpaceEntry'
+import SpaceArt from './SpaceArt'
 import { money, today, type Entry } from './spaceLedger'
 
 import { autoSpace,cacheBoard,discard,enqueue,flush,forgetBoard,loadBoard,queued,scopeFor,snapshots,type Board,type Client,type Queued } from './spaceCache'
 import { Reports,Settlement } from './FinancePanels'
 type Props={onName:(name:string)=>void; sid:string; uid:string; account:Account; select:(id:string)=>void}
+
+const monthName=(m:string)=>new Date(m+'-01T00:00').toLocaleDateString('en-IN',{month:'short',year:'numeric'})
+const dayName=(d:string)=>d===today()?'Today':new Date(d+'T00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'})
+const signed=(n:number)=>n>0?'positive':n<0?'negative':'neutral'
 
 export default function SpaceBoard({sid,uid,account,select,onName}:Props){
  const [board,setBoard]=useState<Board>()
@@ -35,7 +40,8 @@ export default function SpaceBoard({sid,uid,account,select,onName}:Props){
      if(detail.uid===uid&&(!detail.sid||detail.sid===sid))setIncoming(true)
    }
    const online=()=>{setOffline(false);setIncoming(true)}
-   const lost=()=>setOffline(true)
+   // Replace any request the lost connection interrupted with the saved copy.
+   const lost=()=>{setOffline(true);setBusy(true);setReload(n=>n+1)}
    const poll=()=>{if(auto&&navigator.onLine&&!document.hidden)setIncoming(true)}
    const timer=setInterval(poll,60000)
    window.addEventListener('online',online)
@@ -120,6 +126,7 @@ export default function SpaceBoard({sid,uid,account,select,onName}:Props){
  const owner=board?.role==='owner'
  const manager=owner||board?.role==='admin'
  const person=(id:string)=>board?.people.find(p=>p.id===id)?.email??'Former member · '+id.slice(0,8)
+ const shortName=(id:string)=>id===uid?'You':person(id).split('@')[0]
  const stats=new Map<string,{income:number;expense:number}>()
  function add(id:string,kind:'income'|'expense',n:number){
    const row=stats.get(id)??{income:0,expense:0}
@@ -139,22 +146,37 @@ export default function SpaceBoard({sid,uid,account,select,onName}:Props){
      for(const [id,n] of Object.entries(e.portions))add(id,'expense',n)
    }else add(e.author_id,e.kind,e.amount_paise)
  }
+ const thisMonth=today().slice(0,7)
+ const otherMonths=[...new Set(board?.entries.map(e=>e.occurred_on.slice(0,7)))].filter(m=>m!==thisMonth).sort().reverse()
+ const days=new Map<string,Entry[]>()
+ for(const e of entries)days.set(e.occurred_on,[...days.get(e.occurred_on)??[],e])
+ const mine=stats.get(uid)??{income:0,expense:0}
+ const canAdd=!!board&&board.role!=='viewer'
+ const spentShare=income?Math.round(expense/income*100):0
  const roles= <><option value="member">Member</option><option value="viewer">Viewer</option>{owner&&<option value="admin">Admin</option>}</>
  return <>
-   <div className="page-title">
-     <div className="ledger-title"><h2>{board?.name??'Shared space'}</h2></div>
-     <button onClick={()=>select('')}>Personal</button>
-   </div>
    <section className="sb">
-    {error && <p role="alert">{error}</p>}
-    <div className="sb-between">
-     <small>{board ? (group?'Group':'Family')+' · '+board.role+(offline?' · Offline copy':' · Shared ledger') : 'Shared ledger'}</small>
-     <label className="sb-auto"><input type="checkbox" checked={auto} onChange={e=>{
-       localStorage.setItem('tf.space.auto.'+scope,e.target.checked?'on':'off')
-       setAuto(e.target.checked);if(e.target.checked)setIncoming(true)
-     }}/>Auto sync spaces</label>
-     <button disabled={busy||!!editing||offline} onClick={()=>{sending.current=true;refresh()}}>{incoming&&<span className="space-dot"/>}<RefreshCw size={15}/>{busy?'Loading…':'Sync space'}</button>
+    <button className="sb-back" onClick={()=>select('')}><ArrowLeft size={15}/>Personal</button>
+    <div className="sb-head">
+     <div className={'sb-identity '+(group?'group':'family')}>
+      <span className="sp-icon" aria-hidden="true">{group?<Users/>:<House/>}</span>
+      <div><h2>{board?.name??'Shared space'}</h2>
+       <small>{board ? <>{group?'Group':'Family'} · <span className="capitalize">{board.role}</span>{offline?' · Offline copy':' · Shared ledger'}</> : 'Shared ledger'}</small></div>
+     </div>
+     <div className="sb-actions">
+      <div className="sb-sync">
+       <button disabled={busy||!!editing||offline} title="Sync space" onClick={()=>{sending.current=true;refresh()}}>
+        <RefreshCw size={16} className={busy?'sb-spin':undefined}/><span>{busy?'Loading…':'Sync space'}</span>{incoming&&<i className="space-dot"/>}</button>
+       <label title="Sync all spaces automatically"><span aria-hidden="true">Auto</span><input type="checkbox" role="switch" aria-label="Auto sync spaces" checked={auto} onChange={e=>{
+         localStorage.setItem('tf.space.auto.'+scope,e.target.checked?'on':'off')
+         setAuto(e.target.checked);if(e.target.checked)setIncoming(true)
+       }}/></label>
+      </div>
+      {canAdd && !editing && !members && tab==='overview' && <button className="sb-primary" disabled={busy} onClick={()=>setEditing('new')}>
+       <Plus size={17}/>{group?'Add expense':'Add entry'}</button>}
+     </div>
     </div>
+    {error && <p role="alert">{error}</p>}
     {incoming && !auto && <p role="status">Space updates available. Sync to see the latest balances.</p>}
     {offline && <p role="status">New entries stay on this device until synced. Go online to edit shared records or manage members.</p>}
     {!!outbox.length && <details className="sb-card"><summary>{outbox.length} pending · Review offline entries</summary>
@@ -163,16 +185,12 @@ export default function SpaceBoard({sid,uid,account,select,onName}:Props){
          if(confirm('Discard this local draft? This does not delete cloud entries.')){await discard(q);refresh()}
        }}>Discard draft</button></div>)}</details>}
     {board && <>
-     {!editing && <div className="sb-between">
-       <div className="sb-tabs">
-         <button aria-pressed={!members&&tab==='overview'} onClick={()=>{setMembers(false);setTab('overview')}}><Wallet size={16}/>Overview</button>
-         {group&&<button aria-pressed={!members&&tab==='settle'} onClick={()=>{setMembers(false);setTab('settle')}}>Settle up</button>}
-         <button aria-pressed={!members&&tab==='reports'} onClick={()=>{setMembers(false);setTab('reports')}}>Reports</button>
-         <button aria-pressed={members} onClick={()=>setMembers(true)}><Users size={16}/>Members ({board.people.length})</button>
-       </div>
-       {!members && tab==='overview' && board.role!=='viewer' && <button className="sb-primary" disabled={busy} onClick={()=>setEditing('new')}>
-         <Plus size={16}/>{group?'Add expense':'Add entry'}</button>}
-     </div>}
+     {!editing && <nav className="sb-nav" aria-label="Space sections">
+       <button aria-pressed={!members&&tab==='overview'} onClick={()=>{setMembers(false);setTab('overview')}}>Overview</button>
+       {group&&<button aria-pressed={!members&&tab==='settle'} onClick={()=>{setMembers(false);setTab('settle')}}>Settle up</button>}
+       <button aria-pressed={!members&&tab==='reports'} onClick={()=>{setMembers(false);setTab('reports')}}>Reports</button>
+       <button aria-pressed={members} onClick={()=>setMembers(true)}>Members ({board.people.length})</button>
+     </nav>}
      {members ? <fieldset disabled={busy||offline||!!outbox.length} className="sb-columns">
        <div className="sb-card">
          <h3>Members</h3>
@@ -222,50 +240,77 @@ export default function SpaceBoard({sid,uid,account,select,onName}:Props){
          budgets={board.budgets} disabled={busy||offline}
          save={(month_start,amount)=>write(async c=>c.rpc('space_budget',{sid,month_start,amount}).throwOnError())}/>
      : <>
-       <div className="sb-between">
-         <div className="sb-tabs">
-           <button aria-pressed={!month} onClick={()=>setMonth('')}>All time</button>
-           <button aria-pressed={month===today().slice(0,7)} onClick={()=>setMonth(today().slice(0,7))}>This month</button>
-         </div>
-         <input aria-label="Filter month" type="month" value={month} onChange={e=>setMonth(e.target.value)}/>
-       </div>
        <div className="sb-summary">
-         <div><span>{group?'Total spent':'Net savings'}</span><strong>{money(group?expense:income-expense)}</strong></div>
-         <div><span>{group?'Expenses':'Income'}</span><strong>{group?entries.length:money(income)}</strong></div>
-         <div><span>{group?'Members':'Expenses'}</span><strong>{group?board.people.length:money(expense)}</strong></div>
+         <div className="sb-total"><span>{group?'Total spent':'Net savings'}</span><strong>{money(group?expense:income-expense)}</strong></div>
+         <div className="sb-period" role="group" aria-label="Period">
+           <button aria-pressed={!month} onClick={()=>setMonth('')}>All time</button>
+           <button aria-pressed={month===thisMonth} onClick={()=>setMonth(thisMonth)}>This month</button>
+           {otherMonths.length>0 && <select aria-label="Filter month" className={month&&month!==thisMonth?'chosen':''} value={month===thisMonth?'':month} onChange={e=>setMonth(e.target.value)}>
+             <option value="">Other</option>
+             {otherMonths.map(m=><option key={m} value={m}>{monthName(m)}</option>)}
+           </select>}
+         </div>
+         <dl>
+           <div><dt>{group?'You paid':'Income'}</dt><dd>{money(group?mine.income:income)}</dd></div>
+           <div><dt>{group?'Your share':'Expenses'}</dt><dd>{money(group?mine.expense:expense)}</dd></div>
+           {!group && income>0 && <div className="sb-ratio">
+             <dt>{spentShare}% of income spent</dt>
+             <dd aria-hidden="true"><i style={{width:Math.min(spentShare,100)+'%'}}/></dd>
+           </div>}
+         </dl>
        </div>
        <div className="sb-columns">
-         <div className="sb-card"><h3>Activity</h3>
-           {!entries.length && <p>No entries for this period. Personal transactions stay separate.</p>}
-           {entries.map(e=><details key={e.id}>
-             <summary className="sb-line">
-               {e.kind==='income'?<ArrowDownLeft className="positive"/>:<ArrowUpRight className="negative"/>}
-               <span>{e.note||e.category}<small>{e.occurred_on} · {person(e.author_id)}</small></span>
-               <strong className={e.kind==='income'?'positive':'negative'}>{e.kind==='income'?'+':'−'}{money(e.amount_paise)}</strong>
-             </summary>
-             <p>{e.category}{group?' · '+e.method+' split':''}</p>
-             {group && Object.entries(e.paid).map(([id,v])=><p key={id}>{person(id)} paid {money(v)}</p>)}
-             {group && Object.entries(e.portions).map(([id,v])=><p key={id}>{person(id)} · Share {money(v)}</p>)}
-             {(manager||board.role==='member'&&e.author_id===uid) && <div className="flex">
-               <button disabled={busy||offline||!e.revision} onClick={()=>setEditing(e)}>Edit</button>
-               <button disabled={busy||offline||!e.revision} className="negative" onClick={()=>confirm('Delete this shared entry for everyone?')&&write(async c=>
-                 c.from('space_transactions').delete().eq('space_id',sid).eq('id',e.id).eq('revision',e.revision).select('id').single().throwOnError()
-               )}>Delete</button></div>}
-           </details>)}
-         </div>
-         <div className="sb-card"><h3>{group?'Paid and share':'By member'}</h3>
-           {group && <p>Positive balances are due back. Negative balances are owed.</p>}
-           {[...stats].map(([id,v])=><div className="sb-line" key={id}>
-             <span>{person(id)}<small>{group?'Paid':'Income'} {money(v.income)} · {group?'Share':'Spent'} {money(v.expense)}</small></span>
-             <strong className={v.income>=v.expense?'positive':'negative'}>{money(v.income-v.expense)}</strong>
+         <div className="sb-card"><div className="sb-card-head"><h3>Activity</h3>
+             {entries.length>0 && <small>{entries.length} {entries.length===1?'entry':'entries'}</small>}</div>
+           {!entries.length && <div className="sb-empty">
+             <SpaceArt type={group?'group':'family'}/>
+             <strong>{board.entries.length?'Nothing in '+monthName(month):'No entries yet'}</strong>
+             <p>{board.entries.length?'Choose another period to see earlier activity.':canAdd
+               ?(group?'Add a shared expense and the split is worked out for you.':'Add household income or a bill to start this ledger.')+' Your personal transactions stay separate.'
+               :'Entries added by members will appear here.'}</p>
+             {board.entries.length?<button onClick={()=>setMonth('')}>Show all time</button>
+               :canAdd && <button disabled={busy} onClick={()=>setEditing('new')}>Add the first {group?'expense':'entry'}</button>}
+           </div>}
+           {[...days].sort(([a],[b])=>b.localeCompare(a)).map(([day,list])=><div className="sb-day" key={day}>
+             <h4>{dayName(day)}</h4>
+             {list.map(e=><details key={e.id}>
+               <summary className="sb-line">
+                 <i className={'sb-direction '+(e.kind==='income'?'positive':'neutral')}>{e.kind==='income'?<ArrowDownLeft size={17}/>:<ArrowUpRight size={17}/>}</i>
+                 <span>{e.note||e.category}<small>{e.note?e.category+' · ':''}{shortName(e.author_id)}{e.revision?'':' · Pending sync'}</small></span>
+                 <strong className={e.kind==='income'?'positive':undefined}>{e.kind==='income'?'+':'−'}{money(e.amount_paise)}</strong>
+                 <ChevronDown size={16} className="sb-chevron"/>
+               </summary>
+               <div className="sb-detail">
+                 <p>{e.category}{group?' · '+e.method+' split':''} · Added by {person(e.author_id)}</p>
+                 {group && Object.entries(e.paid).map(([id,v])=><p key={id}>{person(id)} paid {money(v)}</p>)}
+                 {group && Object.entries(e.portions).map(([id,v])=><p key={id}>{person(id)} · Share {money(v)}</p>)}
+                 {(manager||board.role==='member'&&e.author_id===uid) && <div className="sb-row-actions">
+                   <button disabled={busy||offline||!e.revision} onClick={()=>setEditing(e)}>Edit</button>
+                   <button disabled={busy||offline||!e.revision} className="negative" onClick={()=>confirm('Delete this shared entry for everyone?')&&write(async c=>
+                     c.from('space_transactions').delete().eq('space_id',sid).eq('id',e.id).eq('revision',e.revision).select('id').single().throwOnError()
+                   )}>Delete</button></div>}
+               </div>
+             </details>)}
            </div>)}
-           {categories.size>0 && <><h3 className="mt-4">Spending by category</h3>
+         </div>
+         <div className="sb-side">
+           <div className="sb-card"><div className="sb-card-head"><h3>{group?'Paid and share':'By member'}</h3></div>
+             {group && <p>Positive balances are due back. Negative balances are owed.</p>}
+             {[...stats].map(([id,v])=><div className="sb-line" key={id}>
+               <i className="sb-avatar" aria-hidden="true">{person(id)[0]}</i>
+               <span><b title={person(id)}>{person(id)}</b><small>{v.income||v.expense
+                 ?(group?'Paid ':'Income ')+money(v.income)+' · '+(group?'Share ':'Spent ')+money(v.expense)
+                 :'No activity'}</small></span>
+               <strong className={signed(v.income-v.expense)}>{money(v.income-v.expense)}</strong>
+             </div>)}
+           </div>
+           {categories.size>0 && <div className="sb-card"><div className="sb-card-head"><h3>Spending by category</h3></div>
              {[...categories].sort((a,b)=>b[1]-a[1]).map(([category,n])=>
-               <div className="mt-3" key={category}>
-                 <div className="sb-between"><span>{category}</span><strong>{money(n)}</strong></div>
-                 <progress aria-label={category} className="w-full h-2 accent-blue-600" value={n} max={expense}/>
+               <div className="sb-category" key={category}>
+                 <div><span>{category}</span><strong>{money(n)}</strong></div>
+                 <progress aria-label={category} value={n} max={expense}/>
                </div>)}
-           </>}
+           </div>}
          </div>
        </div>
      </>}
