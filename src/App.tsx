@@ -1,5 +1,8 @@
 import { Direction, TransactionCells } from './TransactionCells';
 import { useShareBadge } from './cloudShares';
+import Spaces from './Spaces';
+import SpaceBoard from './SpaceBoard';
+import { useSpaceIdentity } from './useSpaceIdentity';
 import { pendingDevice, pairingCode, forgetDevice } from './pairing';
 import EmailCode, { codeLength } from './EmailCode';
 import { displayDate, displayTime } from './ledgerFormat';
@@ -1325,6 +1328,12 @@ function Workspace({ onExit }: { onExit: () => void }) {
   // Authentication State
   const [account, setAccount] = useState<Account>();
   const badge = useShareBadge(account);
+  const [workspace, setWorkspace] = useState<{id:string; key:string}>()
+  const spaceUid = useSpaceIdentity(account,badge.uid)
+  const scope = account?.id + ':' + spaceUid
+  const activeSpace = workspace?.key === scope && spaceUid ? workspace.id : ''
+  const switchSpace = (id:string) => setWorkspace(id ? {id,key:scope} : undefined)
+  useEffect(() => { setWorkspace(undefined) }, [scope])
   const [cloudNotice, setCloudNotice] = useState('');
   const [unified, setUnified] = useState(false);
   const db = useMemo(() => account && forAccount(account), [account]);
@@ -1583,6 +1592,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
               </div>
             </div>
             <div className="flex items-center space-x-2">
+              <div hidden={!!activeSpace} style={activeSpace ? {display:'none'} : {display:'contents'}}>
               <CloudAccount signIn={handleLogout} account={account} unified={unified} onSync={fetchData} onConnected={() => setCloudNotice('')}/>
               <Tooltip text="Share transactions">
                 <button className="share-trigger" aria-label="Share transactions" aria-pressed={sharing} onClick={() => {
@@ -1591,6 +1601,7 @@ function Workspace({ onExit }: { onExit: () => void }) {
                   setSharing(true);
                 }}><Share2 size={17}/>{badge.unread && <span className="share-dot" title="New cloud shares"/>}</button>
               </Tooltip>
+              </div>
               <Tooltip text={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}>
                 <button
                   aria-label="Toggle theme" aria-pressed={isDarkMode} onClick={toggleDarkMode}
@@ -1617,9 +1628,13 @@ function Workspace({ onExit }: { onExit: () => void }) {
       </div>}
 
       <main className="max-w-6xl mx-auto px-3 sm:px-8 py-3 sm:py-5 space-y-3 sm:space-y-4">
-        {sharing ? <Sharing key={badge.uid} owner={account} {...badge} transactions={transactions} db={db} onDismiss={closeSharing}/> : <>
+        {activeSpace ? <SpaceBoard key={scope+activeSpace} sid={activeSpace} account={account} uid={spaceUid} select={switchSpace}/> :
+        sharing ? <Sharing key={badge.uid} owner={account} {...badge} transactions={transactions} db={db} onDismiss={closeSharing}/> : <>
         <div className="page-title">
-          <h2>Transactions</h2>
+          <div className="ledger-title">
+            <h2>Transactions</h2>
+            <Spaces key={scope} account={account} uid={spaceUid} select={switchSpace}/>
+          </div>
           <button aria-haspopup="dialog" onClick={() => setAdding(true)}>
             <Plus size={18}/>Add<span className="hidden sm:inline">transaction</span>
           </button>

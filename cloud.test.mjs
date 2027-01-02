@@ -157,3 +157,150 @@ test('cloud snapshots isolate participants, restrict seen and revoke, and reject
   await as(c);
   assert.deepEqual((await list()).map(r=>r.recipient),[c]);
 });
+
+test('Spaces isolate ledgers and enforce membership and immutable attribution', async t => {
+  const db = new PGlite()
+  t.after(() => db.close())
+  const [owner,member,viewer,admin,other] = Array.from({length:5}, () => crypto.randomUUID())
+  const run = sql => db.exec(sql)
+  const as = id => run("set role authenticated; set request.jwt.claim.sub = '"+id+"'")
+  const rows = async sql => (await db.query(sql)).rows
+  const denied = sql => assert.rejects(run(sql), {code:'42501'})
+  await run(`
+    create role authenticated; create role anon;
+    create schema auth; grant usage on schema auth to authenticated;
+    create function auth.uid() returns uuid language sql stable as
+      $$ select current_setting('request.jwt.claim.sub',true)::uuid $$;
+    create table auth.users(id uuid primary key);
+    insert into auth.users values ('${owner}'),('${member}'),('${viewer}'),('${admin}'),('${other}');
+    alter default privileges in schema public grant all on tables to anon,authenticated;
+  `)
+  await run(await readFile('supabase/migrations/20261227000100_transactions.sql','utf8'))
+  await as(owner)
+  await run("insert into transactions(uuid,date,time,type,amount) values ('private',current_date,'12:00','credit',42); reset role")
+  await run(await readFile('supabase/migrations/20270103000100_spaces.sql','utf8'))
+  await run('set role anon')
+  await denied('select * from spaces')
+  await as(owner)
+  assert.equal((await rows('select uuid from transactions'))[0].uuid,'private')
+  const [{id}] = await rows("insert into spaces(name,kind) values ('Home','family') returning id")
+  const add = "insert into space_transactions(space_id,kind,amount_paise,occurred_on) values ('"+id+"','expense',150,current_date)"
+  await run(add)
+  await run(`reset role; insert into space_members(space_id,owner_id,user_id,role) values
+    ('${id}','${owner}','${member}','member'), ('${id}','${owner}','${viewer}','viewer'),
+    ('${id}','${owner}','${admin}','admin')`)
+  await as(other)
+  await run("insert into spaces(name,kind) values ('Trip','group')")
+  assert.deepEqual(await rows('select name from spaces'),[{name:'Trip'}])
+  assert.deepEqual(await rows('select * from space_transactions'),[])
+  await denied(add)
+  await denied('update space_members set role=\'admin\'')
+  await as(viewer)
+  assert.equal((await rows('select * from space_transactions')).length,1)
+  await denied(add)
+  const edit = "update space_transactions set note='edited' returning author_id"
+  assert.deepEqual(await rows(edit),[])
+  await as(member)
+  assert.deepEqual(await rows('select * from transactions'),[])
+  await run(add)
+  assert.deepEqual(await rows(edit),[{author_id:member}])
+  await denied('update space_transactions set author_id=auth.uid()')
+  await denied('update space_transactions set space_id=gen_random_uuid()')
+  await as(admin)
+  assert.equal((await rows(edit)).length,2)
+  await run("reset role; delete from space_members where role='member'")
+  await as(member)
+  assert.deepEqual(await rows('select * from space_transactions'),[])
+  await denied(add)
+  await run(`reset role; alter table auth.users add column email text,
+    add column email_confirmed_at timestamptz default now(), add column deleted_at timestamptz,
+    add column is_sso_user boolean default false;
+    update auth.users set email=id::text||'@example.org'`)
+  await run(await readFile('supabase/migrations/20270103000200_space_collaboration.sql','utf8'))
+  await as(other)
+  const [{id:trip}]=await rows("select id from spaces where name='Trip'")
+  const invite = "select space_manage('"+trip+"','invite','"+member+"@example.org')"
+  await run(invite)
+  await as(member)
+  const [{id:token}]=await rows('select * from space_inbox()')
+  assert.equal((await rows("select * from space_people('"+trip+"')")).length,0)
+  await as(viewer)
+  await assert.rejects(run("select space_reply('"+token+"',true)"))
+  await as(member)
+  await run("select space_reply('"+token+"',true)")
+  assert.equal((await rows("select * from space_people('"+trip+"')")).length,2)
+  await assert.rejects(run("select space_manage('"+trip+"','role','"+member+"','admin')"))
+  const split=portions=>db.query("insert into space_transactions(space_id,kind,amount_paise,occurred_on,paid,portions) values ($1,'expense',501,current_date,$2,$3)",[trip,JSON.stringify({[member]:500,[other]:1}),JSON.stringify(portions)])
+  await assert.rejects(split({[member]:500}),/Invalid split/)
+  await assert.rejects(split({[viewer]:501}),/Invalid split/)
+  await split({[member]:251,[other]:250})
+  await run(`reset role; create schema realtime;
+    create table realtime.events(body jsonb,topic text);
+    create function realtime.send(jsonb,text,text,boolean) returns void language sql as
+    $$ insert into realtime.events values($1,$3) $$;`)
+  await run(await readFile('supabase/migrations/20270103000300_space_finance.sql','utf8'))
+  const payment = crypto.randomUUID()
+  const pay=(op,amount=100,pid=payment)=>db.query('select space_payment($1,$2,$3,$4,$5)',[trip,pid,op,member,amount])
+  const budget = "select space_budget('"+trip+"','2027-01-01',12000)"
+  await as(member)
+  await assert.rejects(run(budget),/Manager required/)
+  await as(other)
+  await run(budget)
+  await pay('record')
+  await assert.rejects(pay('record',150,crypto.randomUUID()),/Balance changed/)
+  await assert.rejects(pay('confirmed'),/Invalid payment response/)
+  await denied("update space_payments set status='confirmed'")
+  await as(viewer)
+  assert.deepEqual(await rows('select * from space_payments'),[])
+  assert.deepEqual(await rows('select * from space_budgets'),[])
+  await assert.rejects(pay('confirmed'),/Membership required/)
+  await as(member)
+  await pay('confirmed')
+  await assert.rejects(pay('confirmed'))
+  assert.equal((await rows('select status from space_payments'))[0].status,'confirmed')
+  await run('reset role')
+  assert.equal((await rows('select distinct topic from realtime.events')).length,2)
+  await as(other)
+  await pay('record',149,crypto.randomUUID())
+  await assert.rejects(pay('record',1,crypto.randomUUID()),/Balance changed/)
+  await run("select space_manage('"+trip+"','role','"+member+"','viewer')")
+  await as(member)
+  await assert.rejects(split({[member]:501}),{code:'42501'})
+  await as(other)
+  await run("select space_manage('"+trip+"','remove','"+member+"')")
+  assert.equal((await rows("update space_transactions set note='Travel' returning revision"))[0].revision,2)
+  await assert.rejects(split({[member]:501}),/Invalid split/)
+  await as(member)
+  assert.deepEqual(await rows('select * from space_transactions'),[])
+  await as(owner)
+  await run("insert into space_transactions(space_id,kind,amount_paise,occurred_on) values ('"+id+"','income',1200,current_date)")
+  assert.equal((await rows('select * from space_transactions')).length,3)
+  assert.equal((await rows('select * from transactions')).length,1)
+})
+
+test('Split methods conserve every paisa', async()=>{
+  const {allocate,paise}=await import('./src/spaceLedger.ts')
+  assert.equal(paise('10.09'),1009)
+  assert.equal(paise('1.003'),0)
+  assert.deepEqual(allocate(501,'equal',{b:0,a:0}),{a:251,b:250})
+  assert.deepEqual(allocate(501,'exact',{a:1,b:500}),{a:1,b:500})
+  assert.deepEqual(allocate(501,'percent',{a:2000,b:8000}),{a:100,b:401})
+  assert.deepEqual(allocate(501,'shares',{a:1,b:2}),{a:167,b:334})
+  assert.throws(()=>allocate(501,'percent',{a:100}))
+  assert.throws(()=>allocate(501,'exact',{a:500}))
+})
+
+test('Settlement reconciles multiple payers and only confirmed receipts',async()=>{
+  const {settlement,byMonth}=await import('./src/spaceFinance.ts')
+  const entries=[{paid:{a:800000,b:400000,c:600000,d:200000},
+    portions:{a:500000,b:500000,c:500000,d:500000},amount_paise:2000000,kind:'expense',occurred_on:'2027-01-03'}]
+  const payment={payer:'d',recipient:'a',amount_paise:100000}
+  const initial=settlement(entries,[])
+  assert.deepEqual(initial.transfers,[{from:'d',to:'a',amount:300000},{from:'b',to:'c',amount:100000}])
+  for(const status of ['cancelled','declined','pending'])assert.deepEqual(settlement(entries,[{...payment,status}]),initial)
+  const confirmed={...payment,status:'confirmed'}
+  const partial=settlement(entries,[confirmed])
+  assert.equal(partial.balances.get('d'),-200000)
+  assert.deepEqual(settlement(entries,[confirmed,...partial.transfers.map(t=>({payer:t.from,recipient:t.to,amount_paise:t.amount,status:'confirmed'}))]).transfers,[])
+  assert.equal(byMonth(entries)[0][1].expense,2000000)
+})

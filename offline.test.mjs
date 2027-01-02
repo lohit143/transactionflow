@@ -12,6 +12,7 @@ try {
   const url = server.resolvedUrls.local[0];
   // Intercept the cloud boundary. No real signups, resets or authentication requests.
   const requests = [];
+  await context.route('https://*.supabase.co/rest/v1/rpc/space_inbox',route=>route.fulfill({json:[]}));
   // No network sockets to production in the browser tests.
   const listeners = new Map();
   await context.routeWebSocket(/supabase\.co\/realtime\//, socket => {
@@ -552,6 +553,144 @@ try {
   assert.equal(transfers,afterSync);
   await page.setViewportSize({width:360,height:740});
   assert.ok(await page.locator('header').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  const spaces = [];
+  const sharedLedger = [];
+  const limits = [];
+  await context.route('https://*.supabase.co/rest/v1/space_budgets**',route=>route.fulfill({json:limits}));
+  const receipts=[];
+  await context.route('https://*.supabase.co/rest/v1/space_payments**',route=>route.fulfill({json:receipts}));
+  await context.route('https://*.supabase.co/rest/v1/rpc/space_*', route=>{
+    if(route.request().url().endsWith('space_payment')){
+      const {pid,action}=route.request().postDataJSON();
+      assert.equal(action,'confirmed');
+      receipts.find(p=>p.id===pid).status=action;
+      return route.fulfill({status:204,body:''});
+    }
+    if(route.request().url().endsWith('space_budget')){
+      const {month_start,amount}=route.request().postDataJSON();
+      limits.push({period:month_start,amount_paise:amount});
+      return route.fulfill({status:204,body:''});
+    }
+    const people=[{id:'new-user',email:profile,role:'owner'},{id:'guest',email:'guest@example.org',role:'member'}];
+    return route.fulfill({json:route.request().url().endsWith('space_people')?people:[]});
+  });
+  await context.route('https://*.supabase.co/rest/v1/space_transactions**',route=>{
+    if(route.request().method()==='POST'){
+      sharedLedger.push({...route.request().postDataJSON(),author_id:'new-user',revision:1});
+      return route.fulfill({status:201,body:''});
+    }
+    return route.fulfill({json:sharedLedger.filter(e=>'eq.'+e.space_id===new URL(route.request().url()).searchParams.get('space_id'))});
+  });
+  await context.route('https://*.supabase.co/rest/v1/spaces**', async route => {
+    if (route.request().method()==='POST') {
+      const payload = route.request().postDataJSON();
+      assert.deepEqual(Object.keys(payload).sort(), ['id','kind','name']);
+      assert.equal(payload.kind,'group');
+      spaces.push({...payload,owner_id:'new-user',space_members:[]});
+      return route.fulfill({status:201,body:''});
+    }
+    const sid=new URL(route.request().url()).searchParams.get('id');
+    return route.fulfill({json:sid?spaces.find(s=>'eq.'+s.id===sid):spaces});
+  });
+  await button('Spaces, Personal').click();
+  await button('New space').click();
+  await button('Group').click();
+  await page.getByLabel('Space name').fill('Trip');
+  assert.ok(await page.locator('.space-panel').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await button('Create space').click();
+  await page.locator('.space-row').filter({hasText:'Trip'}).waitFor();
+  assert.equal(spaces.length,1);
+  assert.equal(transfers,afterSync);
+  await page.locator('.space-row').filter({hasText:'Trip'}).click();
+  await button('Add expense').click();
+  await page.getByLabel('Amount (₹)').fill('15.01');
+  await page.getByLabel('Description').fill('Taxi');
+  await button('Save entry').click();
+  await page.getByText('Taxi',{exact:false}).first().waitFor();
+  assert.deepEqual(sharedLedger[0].portions,{guest:751,'new-user':750});
+  assert.deepEqual(sharedLedger[0].paid,{'new-user':1501});
+  await button('Settle up').click();
+  await page.getByText('Owes ₹7.51').waitFor();
+  const spaceTopic='realtime:tf-sync:new-user';
+  function notifySpace(){
+    const socket=[...listeners].find(([,t])=>t===spaceTopic)?.[0];
+    assert.ok(socket);
+    socket.send(JSON.stringify([null,null,spaceTopic,'broadcast',{type:'broadcast',event:'spaces',payload:{space:spaces[0].id}}]));
+  }
+  receipts.push({id:'p1',payer:'guest',recipient:'new-user',amount_paise:300,status:'pending',created_at:new Date().toISOString()});
+  notifySpace();
+  await page.getByText(/Space updates available/).waitFor();
+  assert.equal(await button('Confirm receipt').count(),0);
+  await button('Sync space').click();
+  page.once('dialog',dialog=>dialog.accept());
+  await button('Confirm receipt').click();
+  await page.getByText('Owes ₹4.51').waitFor();
+  await page.getByLabel('Auto sync spaces').check();
+  await button('Sync space').waitFor();
+  receipts.push({...receipts[0],id:'p2',amount_paise:451});
+  notifySpace();
+  await page.getByText('All settled').waitFor();
+  await page.getByLabel('Auto sync spaces').uncheck();
+  console.log('Private space broadcasts, receipt confirmation and automatic settlement update passed.');
+  await button('Overview').click();
+  await context.setOffline(true);
+  await page.getByText(/New entries stay on this device/).waitFor();
+  await button('Add expense').click();
+  await page.getByLabel('Amount (₹)').fill('5');
+  await page.getByLabel('Description').fill('Tea');
+  await button('Save entry').click();
+  await page.getByText(/1 pending · Review/).waitFor();
+  await button('Personal').click();
+  await button('Spaces, Personal').click();
+  await page.locator('.space-row').filter({hasText:'Trip'}).click();
+  await page.locator('summary.sb-line').filter({hasText:'Tea'}).waitFor();
+  await context.setOffline(false);
+  await page.getByText(/Space updates available/).waitFor();
+  assert.equal(sharedLedger.length,1);
+  await button('Sync space').click();
+  await page.getByText(/1 pending · Review/).waitFor({state:'detached'});
+  assert.equal(sharedLedger.length,2);
+  await page.getByLabel('Auto sync spaces').check();
+  await button('Add expense').waitFor();
+  await context.setOffline(true);
+  await page.getByText(/New entries stay on this device/).waitFor();
+  await button('Add expense').click();
+  await page.getByLabel('Amount (₹)').fill('12.50');
+  await button('Save entry').click();
+  await page.getByText(/1 pending · Review/).waitFor();
+  await context.setOffline(false);
+  await page.getByText(/1 pending · Review/).waitFor({state:'detached'});
+  assert.equal(sharedLedger.length,3);
+  await page.getByLabel('Auto sync spaces').uncheck();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await button('Members (2)').click();
+  await page.getByLabel('Account email').waitFor();
+  await button('Personal').click();
+  spaces.push({id:'home',kind:'family',name:'Home',owner_id:'new-user',space_members:[]});
+  await button('Spaces, Personal').click();
+  await page.locator('.space-row').filter({hasText:'Home'}).click();
+  await button('Add entry').click();
+  await button('income').click();
+  await page.getByLabel('Amount (₹)').fill('1000');
+  await button('Save entry').click();
+  await button('Add entry').click();
+  await page.getByLabel('Amount (₹)').fill('250.25');
+  await page.getByLabel('Category',{exact:true}).fill('Food');
+  await button('Save entry').click();
+  await page.locator('.sb-summary').getByText('₹749.75').waitFor();
+  assert.equal(await page.locator('.sb').getByText('Taxi').count(),0);
+  assert.equal(await page.locator('.sb progress').getAttribute('value'),'25025');
+  await button('Reports').click();
+  await page.getByLabel('Budget (₹)').fill('500');
+  await button('Save budget').click();
+  await page.getByText(/₹249.75 remaining/).waitFor();
+  const report=page.waitForEvent('download');
+  await button('Export CSV').click();
+  assert.match((await report).suggestedFilename(),/^report-.*csv$/);
+  await button('Personal').click();
+  console.log('Mobile space switching, group splitting and family dashboard passed.');
+  assert.equal(transfers,afterSync);
+  await page.locator('.space-panel').waitFor({state:'detached'});
   await context.route('https://*.supabase.co/rest/v1/transactions**',async route=>{
     if (new URL(route.request().url()).searchParams.get('select')!=='*') return route.fulfill({json:[]});
     transfers++;

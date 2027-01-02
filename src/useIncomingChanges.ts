@@ -73,6 +73,10 @@ export function useIncomingChanges(owner: Account, uid: string | undefined, runn
       socket = client
       token = saved.access_token
       client.channel('tf-sync:' + uid, { config: { private: true } })
+        .on('broadcast', { event: 'spaces' }, ({payload}) => {
+          if (!controller.signal.aborted && payload?.space)
+            window.dispatchEvent(new CustomEvent('tf-space-change',{detail:{uid,sid:payload.space}}))
+        })
         .on('broadcast', { event: 'changed' }, changed)
         .subscribe(status => {
           // Close the gap between the first read and a successful join/rejoin.
