@@ -1,0 +1,121 @@
+/* Shared controls. Keep list rows, menus and charts in their own layouts. */
+.flow {
+  --button-blue:#2054bd;
+  --button-tint:color-mix(in srgb,#4386ff 11%,var(--paper));
+  --button-edge:color-mix(in srgb,var(--ink) 14%,var(--paper));
+  --button-fill:linear-gradient(120deg,#2466df,#1849b9);
+  --button-shadow:inset 0 1px 0 #ffffff30,0 2px 4px #0a38951a,0 5px 12px #164bc41a;
+}
+.dark .flow {
+  --button-blue:#a9cdff;
+  --button-edge:color-mix(in srgb,var(--ink) 21%,var(--paper));
+  --button-fill:linear-gradient(120deg,#2865d9,#214fc0);
+}
+
+.flow :is(.page-title>button,.transaction-form footer button,.auth-panel button[type=submit],
+  button.share-action,button.sb-primary,button.space-primary,button.sheet-submit,
+  .csv-body button.csv-apply,.delete-actions button:last-child,.sync-tools) {
+  background:var(--button-fill);
+  color:white;
+  border-color:transparent;
+  border-radius:13px;
+  font-weight:600;
+  box-shadow:var(--button-shadow);
+}
+.flow :is(.page-title>button,.transaction-form footer button,.auth-panel button[type=submit],
+  button.share-action,button.sb-primary,button.space-primary,button.sheet-submit,
+  .delete-actions button,.csv-actions button,.csv-body button.csv-apply) {
+  min-height:44px;
+  border-radius:13px;
+  font-weight:600;
+}
+.flow .page-title>button { padding-inline:16px; gap:6px; }
+.flow .delete-dialog:not(.edit) .delete-actions button:last-child {
+  background:linear-gradient(120deg,#cb3344,#ac2032);
+  box-shadow:inset 0 1px #ffffff30,0 4px 10px #ac203224;
+}
+.flow header .sync-tools button:not(.account-switch) { height:38px; border-radius:12px; }
+.flow header .sync-tools button+button:not(.account-switch) { border-radius:0 12px 12px 0; }
+.flow header .sync-tools button:first-child:not(:only-child) { border-radius:12px 0 0 12px; }
+.flow header .profile-menu .profile-trigger {
+  background:var(--button-tint);
+  border-color:transparent;
+  border-radius:13px;
+}
+.flow header .profile-menu .profile-trigger svg { color:var(--button-blue); }
+.flow header .profile-menu .profile-panel button { min-height:44px; border-radius:11px; }
+.flow header .profile-menu .profile-panel button:hover { background:var(--button-tint); }
+
+/* Supporting actions and small icon buttons */
+.flow :is(.toolbar>button,.toolbar>div>button,.delete-actions button:first-child,
+  .sync-review button,.csv-actions button:not(.csv-apply),.reports .sb-between>button,
+  .sb-actions>button:not(.sb-primary),.sb button.member-role,.sb-row-actions button.activity-copy,
+  .sp-foot button:not(.space-primary),.sb .budget-form button:not(.sb-primary)) {
+  border:1px solid var(--button-edge);
+  background:var(--paper);
+  color:var(--ink);
+  border-radius:12px;
+  font-weight:600;
+  box-shadow:0 2px 4px #081e4009;
+}
+.flow :is(.toolbar>button,.toolbar>div>button,.reports .sb-between>button) { min-height:40px; }
+.flow :is(.sb-actions>button:has(.lucide-hand-coins),.toolbar button[aria-expanded=true],
+  .sb button.member-role[aria-expanded=true],.sb-tools button[aria-pressed=true],
+  .share-trigger[aria-pressed=true],.share-recipient-entry .add-recipient) {
+  background:var(--button-tint);
+  color:var(--button-blue);
+  border-color:transparent;
+  border-radius:12px;
+}
+.flow :is(.sb-tools button,.sb-view button,.dialog-heading button,.secret-field button,
+  .share-trigger,.entry-details button,.sb-row-actions button,.file-list button) { border-radius:11px; }
+.flow .sb-view { gap:10px; margin-left:0; }
+.flow .sb-view button { background:var(--paper); border-color:var(--line); color:var(--button-blue); }
+.flow .sb-view h3 { margin:0; }
+.flow :is(.share-presets,.applied,.range-options,.filter-options,.role-choices,.sb-tabs,.picker-title) button {
+  border-radius:10px;
+  font-weight:600;
+}
+.flow :is(.share-presets,.role-choices,.range-options,.picker-title) button[aria-pressed=true] {
+  background:var(--button-tint);
+  color:var(--button-blue);
+  border-color:color-mix(in srgb,var(--button-blue) 32%,transparent);
+}
+.flow button:focus-visible { outline:3px solid #508dff; outline-offset:2px; }
+.flow button:is(:disabled,[aria-disabled=true]) { cursor:not-allowed; box-shadow:none; }
+.flow :is(button.share-action,button.sb-primary,button.space-primary,button.sheet-submit,
+  .transaction-form footer button,.auth-panel button[type=submit],.csv-body button.csv-apply):disabled {
+  background:color-mix(in srgb,var(--button-blue) 9%,var(--paper));
+  color:var(--muted);
+  opacity:1;
+  box-shadow:none;
+}
+.flow button[aria-busy=true] { cursor:wait; }
+@media (hover:hover) and (pointer:fine) {
+  .flow :is(.page-title>button,.transaction-form footer button,.auth-panel button[type=submit],
+    .share-action,.sb-primary,.space-primary,.sheet-submit,.csv-apply,.delete-actions button:last-child):enabled:hover {
+    filter:brightness(1.08);
+    box-shadow:inset 0 1px #ffffff30,0 5px 14px #0e285729;
+  }
+  .flow :is(.toolbar button,.sb-tools button,.sb-view button,.dialog-heading button,
+    .secret-field button,.share-trigger,.sb-actions button:not(.sb-primary),
+    .sb-row-actions button,.reports .sb-between>button,.delete-actions button:first-child):enabled:hover {
+    background:var(--button-tint);
+    color:var(--button-blue);
+  }
+  .flow :is(button.negative,.entry-details button):enabled:hover {
+    background:color-mix(in srgb,var(--red) 10%,var(--paper));
+    color:var(--red);
+  }
+}
+@media (pointer:coarse) {
+  .flow :is(.sb-tools button,.sb-view button,.dialog-heading button,.toolbar>button,
+    .toolbar>div>button,.reports .sb-between>button,.share-presets button,.sb-row-actions button) { min-height:44px; }
+  .flow header .sync-tools button:not(.account-switch) { height:42px; }
+}
+@media (max-width:480px) {
+  .flow .page-title>button { min-height:40px; padding-inline:12px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .flow button,.flow button svg { transition:none; }
+}

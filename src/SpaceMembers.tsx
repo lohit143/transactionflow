@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import './members.css'
 import { ChevronDown, Crown, Eye, LogOut, Mail, Pencil, Search, ShieldCheck, UserMinus, UserPlus, Users, X } from 'lucide-react'
 import { useConfirm } from './useConfirm'
 import type { Board } from './spaceCache'
@@ -22,8 +23,13 @@ export default function SpaceMembers({ board, uid, roles, disabled, add, manage 
   const sent = board.pending.filter(i => !manager || i.approved !== false)
   const count = board.people.length
   const [query,setQuery] = useState('')
-  const searchable = count > 5
-  const people = board.people.filter(p => !searchable || p.email.toLowerCase().includes(query.trim().toLowerCase()))
+  const [filter,setFilter] = useState('')
+  const people = board.people.filter(p => (!filter || p.role===filter) && p.email.toLowerCase().includes(query.trim().toLowerCase()))
+  function filterBy(role:string){
+    setFilter(role===filter?'':role)
+    setQuery('')
+    setChanging('')
+  }
   return <>{question}<fieldset disabled={disabled} className="sb-members" onKeyDown={e=>{
     if(e.key==='Escape' && changing){
       e.currentTarget.querySelector<HTMLButtonElement>('.member-role[aria-expanded=true]')?.focus()
@@ -31,12 +37,31 @@ export default function SpaceMembers({ board, uid, roles, disabled, add, manage 
     }
   }}>
     <div className="sb-card roster">
-      <div className="sb-card-head"><h3><Users size={19}/>{count} {count === 1 ? 'member' : 'members'}</h3>
-        {board.role !== 'viewer' && <button className="sb-primary" onClick={add}><UserPlus size={17}/>Add new</button>}</div>
-      {searchable && <label className="member-search"><Search size={16}/>
+      <div className="roster-banner">
+        <div>
+          <span><Users size={16}/>{board.group?'Group':'Family'} access</span>
+          <h3>{count} {count === 1 ? 'member' : 'members'}</h3>
+          <small>{board.pending.length ? board.pending.length+' pending invitation'+(board.pending.length===1?'':'s') : 'No pending invitations'}</small>
+        </div>
+        <svg className="member-art" viewBox="0 0 220 130" aria-hidden="true">
+          <g fill="none" stroke="#a4ccff" strokeOpacity=".35">
+            <circle cx="110" cy="65" r="42"/><circle cx="110" cy="65" r="66"/><circle cx="110" cy="65" r="90"/>
+            <path d="M48 43 110 65 167 98M110 65l38-39" strokeDasharray="3 3"/>
+          </g>
+          <circle cx="48" cy="43" r="6" fill="#73f0d3"/><circle cx="167" cy="98" r="5" fill="#ffd48a"/>
+          <circle cx="148" cy="26" r="4" fill="#aaaaff"/>
+          <g fill="#91baff"><circle cx="84" cy="58" r="10"/><circle cx="136" cy="58" r="10"/>
+            <rect x="66" y="72" width="88" height="19" rx="9"/></g>
+          <g fill="#f4f9ff" stroke="#204889" strokeWidth="4"><circle cx="110" cy="50" r="16"/>
+            <rect x="83" y="69" width="54" height="31" rx="15"/></g>
+        </svg>
+        {board.role !== 'viewer' && <button className="invite-member" onClick={add}><UserPlus size={17}/>Add new</button>}
+      </div>
+      <label className="member-search"><Search size={16}/>
         <input type="search" aria-label="Search members" placeholder="Search by email" value={query}
-          onChange={e=>{setQuery(e.target.value);setChanging('')}}/></label>}
-      {!people.length && <p role="status">No members match this email.</p>}
+          onChange={e=>{setQuery(e.target.value);setChanging('')}}/></label>
+      {filter && <button className="member-clear" onClick={()=>filterBy('')}>{roleNames[filter]} · {people.length} <X size={14}/></button>}
+      {!people.length && <p role="status">No matching members. <button onClick={()=>filterBy('')}>Clear filters</button></p>}
       {people.map(p => {
         const editable = manager && p.role !== 'owner' && (owner || p.role !== 'admin')
         const open = editable && changing === p.id
@@ -74,9 +99,16 @@ export default function SpaceMembers({ board, uid, roles, disabled, add, manage 
     </div>}
     <section className="sb-card member-guide">
       <h3>Roles &amp; permissions</h3>
-      {([['owner',Crown],['admin',ShieldCheck],['member',Pencil],['viewer',Eye]] as const).map(([role,Icon])=>
-        <div key={role}><Icon size={17}/><div><strong>{roleNames[role]}</strong>
-          <small>{role==='owner'?'Manages the space, its members and all entries.':roleHelp[role]}</small></div></div>)}
+      <p>Select a role to filter members.</p>
+      {([['owner',Crown],['admin',ShieldCheck],['member',Pencil],['viewer',Eye]] as const).map(([role,Icon])=>{
+        const total=board.people.filter(p=>p.role===role).length
+        return <button key={role} className="role-guide-item" aria-pressed={role===filter}
+          disabled={!total && filter!==role} onClick={()=>filterBy(role)}>
+          <i data-role={role}><Icon size={17}/></i>
+          <span><strong>{roleNames[role]}<b>{total}</b></strong>
+          <small>{role==='owner'?'Manages the space, its members and all entries.':roleHelp[role]}</small></span>
+        </button>
+      })}
     </section>
     </aside>
   </fieldset></>

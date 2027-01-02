@@ -14,11 +14,31 @@ import { money, personalAmount, personalCopy, today, type Entry } from './spaceL
 
 import { discard,flush,loadBoard,queued,scopeFor,type Board,type Client,type Queued } from './spaceCache'
 import { Reports,Settlement } from './FinancePanels'
+import { settlement } from './spaceFinance'
+import { ChartPie, Wallet, ReceiptText } from 'lucide-react'
+import './groupOverview.css'
+
+function GroupLandscape(){
+ return <svg className="group-landscape" viewBox="0 0 600 150" aria-hidden="true">
+   <circle cx="327" cy="79" r="54" fill="#87dcff" opacity=".12"/>
+   <circle cx="327" cy="79" r="37" fill="#a6ebff" opacity=".6"/>
+   <path fill="#4779ba" d="M0 150 105 96 125 101 206 39 304 107 374 74 402 81 470 46 600 119V150Z"/>
+   <path fill="#c2eaff" opacity=".86" d="m165 70 41-31 54 37-40-15-8 8-12-12z"/>
+   <path fill="#285793" d="m0 150 120-23 77-34 48 7 48-21 76 33 77-52 34 21 120-48v117Z"/>
+   <path fill="#113965" d="M0 150Q75 116 169 126T351 120 600 89V150Z"/>
+   <path d="M167 138C312 135 202 118 314 111S416 100 437 68" fill="none" stroke="#93e8ff" strokeWidth="2" strokeDasharray="4 6" strokeLinecap="round"/>
+   <path d="M437 63V25" stroke="white" strokeWidth="2"/>
+   <path d="M438 25q9-4 17 0t16 0v16q-9 4-17 0t-16 0Z" fill="#57f1ce"/>
+ </svg>
+}
 type Props={spaceName?:string; personalIds:Set<string>; addPersonal:(tx:Transaction)=>Promise<void>; onName:(name:string)=>void; sid:string; uid:string; account:Account; select:(id:string)=>void}
 
 const monthName=(m:string)=>new Date(m+'-01T00:00').toLocaleDateString('en-IN',{month:'short',year:'numeric'})
 const dayName=(d:string)=>d===today()?'Today':new Date(d+'T00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'})
 const signed=(n:number)=>n>0?'positive':n<0?'negative':'neutral'
+function Balance({value}:{value:number}){
+ return <strong className={signed(value)}><small>{value<0?'Owes':value>0?'Gets back':'Settled'}</small>{money(Math.abs(value))}</strong>
+}
 
 // Grow a panel out of the button that opened it, or shrink it back.
 function zoom(panel:HTMLElement|null,button:HTMLElement|null,closing=false){
@@ -206,11 +226,17 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
  const days=new Map<string,Entry[]>()
  for(const e of entries)days.set(e.occurred_on,[...days.get(e.occurred_on)??[],e])
  const mine=stats.get(uid)??{income:0,expense:0}
+ let outstanding:Map<string,number>|undefined
+ if(board?.group && view==='overview' && !month){
+   try { outstanding=settlement(board.entries,board.payments).balances }
+   catch { /* The settlement panel handles unsupported balances. */ }
+ }
+ const net=outstanding ? outstanding.get(uid)??0 : mine.income-mine.expense
  const canAdd=!!board&&board.role!=='viewer'
  const spentShare=income?Math.round(expense/income*100):0
  const roles:Role[]=owner?['member','viewer','admin']:['member','viewer']
  return <>
-   <section className="sb">
+   <section className={group?'sb group-board':'sb'}>
     <div className="sb-head">
      <div className={'sb-identity '+(group?'group':'family')}>
       {board && <span className="sp-icon" aria-hidden="true">{group?<Users/>:<House/>}</span>}
@@ -259,7 +285,8 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
          save={(month_start,amount)=>write(async c=>c.rpc('space_budget',{sid,month_start,amount}).throwOnError())}/>
      : <>
        <div className="sb-summary">
-         <div className="sb-total"><span>{group?'Total spent':'Net savings'}</span><strong>{money(group?expense:income-expense)}</strong></div>
+         {group && <GroupLandscape/>}
+         <div className="sb-total"><span>{group?<><Wallet size={17}/>Total spent</>:'Net savings'}</span><strong>{money(group?expense:income-expense)}</strong></div>
          <div className="sb-period" role="group" aria-label="Period">
            <button aria-pressed={!month} onClick={()=>setMonth('')}>All time</button>
            <button aria-pressed={month===thisMonth} onClick={()=>setMonth(thisMonth)}>This month</button>
@@ -271,6 +298,8 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
          <dl>
            <div><dt>{group?'You paid':'Income'}</dt><dd>{money(group?mine.income:income)}</dd></div>
            <div><dt>{group?'Your share':'Expenses'}</dt><dd>{money(group?mine.expense:expense)}</dd></div>
+           {group && <div><dt>{outstanding ? net<0?'You owe':net>0?'You get back':'Settled' : 'Paid − share'}</dt>
+             <dd className={net<0?'due':'credit'}>{money(outstanding?Math.abs(net):net)}</dd></div>}
            {!group && income>0 && <div className="sb-ratio">
              <dt>{spentShare}% of income spent</dt>
              <dd aria-hidden="true"><i style={{width:Math.min(spentShare,100)+'%'}}/></dd>
@@ -278,7 +307,7 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
          </dl>
        </div>
        <div className="sb-columns">
-         <div className="sb-card sb-activity"><div className="sb-card-head"><h3>Activity</h3>
+         <div className="sb-card sb-activity"><div className="sb-card-head"><h3>{group && <ReceiptText size={18}/>}Activity</h3>
              {entries.length>0 && <small>{entries.length} {entries.length===1?'entry':'entries'}</small>}</div>
            {!entries.length && <div className="sb-empty">
              <SpaceArt type={group?'group':'family'}/>
@@ -327,20 +356,21 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
            </div>)}
          </div>
          <div className="sb-side">
-           <div className="sb-card"><div className="sb-card-head"><h3>{group?'Paid and share':'By member'}</h3></div>
-             {group && <p>Positive balances are due back. Negative balances are owed.</p>}
+           <div className="sb-card"><div className="sb-card-head"><h3>{group?<><Users size={18}/>{outstanding?'Member balances':'Paid and share'}</>:'By member'}</h3></div>
+             {group && !outstanding && <p>Paid minus share, before settlements.</p>}
              {[...stats].map(([id,v])=><div className="sb-line" key={id}>
                <i className="sb-avatar" aria-hidden="true">{person(id)[0]}</i>
                <span><b title={person(id)}>{person(id)}</b><small>{v.income||v.expense
                  ?(group?'Paid ':'Income ')+money(v.income)+' · '+(group?'Share ':'Spent ')+money(v.expense)
                  :'No activity'}</small></span>
-               <strong className={signed(v.income-v.expense)}>{money(v.income-v.expense)}</strong>
+               {outstanding ? <Balance value={outstanding.get(id)??0}/> :
+                 <strong className={signed(v.income-v.expense)}>{money(v.income-v.expense)}</strong>}
              </div>)}
            </div>
-           {categories.size>0 && <div className="sb-card"><div className="sb-card-head"><h3>Spending by category</h3></div>
+           {categories.size>0 && <div className="sb-card"><div className="sb-card-head"><h3>{group && <ChartPie size={18}/>}Spending by category</h3></div>
              {[...categories].sort((a,b)=>b[1]-a[1]).map(([category,n])=>
                <div className="sb-category" key={category}>
-                 <div><span>{category}</span><strong>{money(n)}</strong></div>
+                 <div><span>{category}</span>{group && <small>{Math.round(n/expense*100)}%</small>}<strong>{money(n)}</strong></div>
                  <progress aria-label={category} value={n} max={expense}/>
                </div>)}
            </div>}

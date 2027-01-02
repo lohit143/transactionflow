@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react'
 import { ArrowDownLeft, ArrowUpRight, ChevronRight, Download, Pencil, Trash2, Wallet } from 'lucide-react'
 import './reports.css'
+import { ArrowRight, Check, History, ReceiptText, Users, Info, ChartPie, ChartColumn } from 'lucide-react'
+import './settlement.css'
 import { useConfirm } from './useConfirm'
 import { byMonth, exportReport, settlement, type Budget, type Payment } from './spaceFinance'
 import { money, paise, today, type Entry, type Person } from './spaceLedger'
@@ -28,20 +30,33 @@ export function Settlement({uid,people,entries,payments,person,disabled,viewer,r
      ...payments.map(p=>[person(p.payer),person(p.recipient),p.amount_paise/100,p.status,p.created_at,p.responded_at??''])
    ])
  }
- return <div className="sb-columns">
+ const mine=balances.get(uid)??0
+ const name=(id:string)=>id===uid?'You':person(id)
+ return <div className="sb-columns settlement">
    {question}
-   <div className="sb-card">
-     <div className="sb-between"><h3>Settle up</h3>
-       <button onClick={download}><Download size={15}/>CSV</button></div>
-     <p>All dates · Ask everyone to sync first. Other devices may have unsent expenses. Record payments made outside the app.</p>
+   <div className="settle-stack">
+    <div className="settle-hero">
+      <div><span><Wallet size={17}/>{mine<0?'You owe':mine>0?'You receive':'Your balance'}</span>
+        <strong>{money(Math.abs(mine))}</strong>
+        <small>All time · {entries.length} {entries.length===1?'expense':'expenses'}</small></div>
+      <button onClick={download}><Download size={16}/>Export CSV</button>
+    </div>
+    <section className="sb-card">
+     <h3><ArrowRight size={18}/>Who pays whom</h3>
+     <p className="settle-note"><Info size={16}/>Sync everyone’s expenses first. Pay outside the app, then record it here.</p>
      {disabled && <p>Sync your changes and go online before recording a payment.</p>}
-     {pending && <p role="status">Waiting for receipt confirmation. Suggestions below include pending amounts. Resolve pending payments before paying again.</p>}
+     {pending && <p role="status">These amounts include pending payments. Check payment history before paying again.</p>}
      {!transfers.length && !pending && <strong className="positive">{entries.length?'All settled':'No expenses yet'}</strong>}
      {transfers.map(t=>{
        const value=values[t.to]??String(t.amount/100)
        const valid=paise(value)>0 && paise(value)<=t.amount
-       return <div className="sb-transfer" key={t.from+t.to}>
-        <div className="sb-between"><span>{person(t.from)} → {person(t.to)}</span><strong>{money(t.amount)}</strong></div>
+       return <div className="settle-route" key={t.from+t.to}>
+        <div className="settle-pair">
+          <div><small>From</small><b>{name(t.from)}</b></div>
+          <ArrowRight size={20}/>
+          <div><small>To</small><b>{name(t.to)}</b></div>
+        </div>
+        <div className="sb-between"><small>Suggested amount</small><strong>{money(t.amount)}</strong></div>
         {(!active(t.from)||!active(t.to)) ? <small>Reinvite the former member to record this payment.</small> :
          t.from===uid && !viewer && !pending && <form onSubmit={e=>{
            e.preventDefault()
@@ -54,18 +69,26 @@ export function Settlement({uid,people,entries,payments,person,disabled,viewer,r
              }})
          }}>
            <label>Amount paid (₹)<input inputMode="decimal" value={value} onChange={e=>setValues({...values,[t.to]:e.target.value})}/></label>
-           <button className="sb-primary" disabled={!valid||disabled}>Record payment</button>
+           <button className="sb-primary" disabled={!valid||disabled}><Check size={17}/>Record payment</button>
+           {!valid && <small className="negative">Enter more than ₹0 and up to {money(t.amount)}.</small>}
+           {valid && paise(value)<t.amount && <small>{money(t.amount-paise(value))} left after confirmation</small>}
          </form>}
        </div>
      })}
-     <h3 className="mt-4">Outstanding balances</h3>
-     {[...balances].map(([id,n])=><div className="sb-line" key={id}><span>{person(id)}</span>
-       <strong className={n<0?'negative':'positive'}>{n<0?'Owes ':n>0?'Receives ':''}{money(Math.abs(n))}</strong></div>)}
+    </section>
    </div>
-   <div className="sb-card"><h3>Payment history</h3>
-     {!payments.length && <p>Payments and receipt confirmations will appear here.</p>}
+   <div className="settle-stack">
+    {!!balances.size && <section className="sb-card">
+     <h3><Users size={18}/>Member balances</h3>
+     {[...balances].map(([id,n])=><div className="settle-member" key={id}>
+       <i className="sb-avatar" aria-hidden="true">{person(id)[0]}</i>
+       <span>{person(id)}{id===uid && <small>You</small>}</span>
+       <strong className={n<0?'negative':'positive'}>{n<0?'Owes ':n>0?'Receives ':'Settled '}{money(Math.abs(n))}</strong></div>)}
+    </section>}
+    <section className="sb-card"><h3><History size={18}/>Payment history</h3>
+     {!payments.length && <div className="settle-empty"><ReceiptText size={28}/><b>No payments yet</b><small>Recorded payments and confirmations will appear here.</small></div>}
      {payments.map(p=><div className="sb-transfer" key={p.id}>
-       <div className="sb-between"><strong>{money(p.amount_paise)}</strong><span className="capitalize">{p.status}</span></div>
+       <div className="sb-between"><strong>{money(p.amount_paise)}</strong><span className="capitalize" data-status={p.status}>{p.status}</span></div>
        <p>{person(p.payer)} → {person(p.recipient)}</p><small>{new Date(p.created_at).toLocaleString()}</small>
        {p.status==='pending' && <div className="sb-tabs">
         {p.recipient===uid && <>
@@ -74,6 +97,7 @@ export function Settlement({uid,people,entries,payments,person,disabled,viewer,r
         {p.payer===uid && <button disabled={disabled} onClick={()=>respond(p.id,'cancelled')}>Cancel payment</button>}
        </div>}
      </div>)}
+    </section>
    </div>
  </div>
 }
@@ -111,12 +135,21 @@ export function Reports({group,manager,entries,budgets,disabled,save,person}:Rep
    setMonth(m);setAmount('');setChanging(false)
  }
  const over=spent>limit
- return <div className="sb-columns reports">
+ const categories=[...parts].sort((a,b)=>b[1]-a[1])
+ const colors=['#407dee','#12a88f','#9766df','#dd9132','#e36d84']
+ const year=month.slice(0,4)
+ const trend=Array.from({length:12},(_,index)=>{
+   const key=year+'-'+String(index+1).padStart(2,'0')
+   return {key,amount:months.find(([m])=>m===key)?.[1].expense??0}
+ })
+ const peak=Math.max(1,...trend.map(item=>item.amount))
+ const history=group?months.filter(([m])=>m!==month):months
+ return <div className={'sb-columns reports'+(group?' trip-report':'')}>
   {question}
-  <section className="sb-card"><div className="sb-between"><h3>Monthly budget</h3>
+  <section className="sb-card"><div className="sb-between"><h3>{group && <Wallet size={18}/>}Monthly budget</h3>
    <input ref={picker} aria-label="Report month" type="month" value={month} onChange={e=>selectMonth(e.target.value)}/></div>
    <div className="report-budget">
-     <div className="budget-head"><div><small>Total spent</small><strong>{money(spent)}</strong></div>
+     <div className="budget-head"><div><small>{group?monthLabel(month)+' · '+selected.length+(selected.length===1?' expense':' expenses'):'Total spent'}</small><strong>{money(spent)}</strong></div>
       {manager && limit>0 && !changing && <div className="sb-tools">
        <button type="button" aria-label="Update budget" title="Update budget" disabled={disabled} onClick={()=>{setAmount(String(limit/100));setChanging(true)}}><Pencil size={16}/></button>
        <button type="button" aria-label="Delete budget" title="Delete budget" className="negative" disabled={disabled} onClick={()=>ask({title:'Delete budget?',text:'The budget for this month is removed. Entries are not affected.',action:'Delete',busy:'Deleting…',run:()=>save(period,0)})}><Trash2 size={16}/></button>
@@ -134,27 +167,37 @@ export function Reports({group,manager,entries,budgets,disabled,save,person}:Rep
      {changing && <button type="button" disabled={disabled} onClick={()=>{setAmount('');setChanging(false)}}>Cancel</button>}
      <button disabled={disabled||!paise(amount)} className="sb-primary">{changing?'Update':'Save'}</button>
    </form>}
-   <h3 className="report-breakdown">Spending by category</h3>
+   <h3 className="report-breakdown">{group && <ChartPie size={18}/>}Spending by category</h3>
    {!spent && <p>No expenses this month.</p>}
-   {[...parts].sort((a,b)=>b[1]-a[1]).map(([category,n],index)=><div className="report-category" key={category}>
+   {categories.map(([category,n],index)=><div className="report-category" key={category}>
      <div className="sb-between"><span>{category}</span><small>{Math.round(n/spent*100)}%</small><b>{money(n)}</b></div>
-     <div className="report-track" aria-hidden="true"><i style={{width:n/spent*100+'%',background:['#407dee','#12a88f','#9766df','#dd9132'][index%4]}}/></div>
+     <div className="report-track" aria-hidden="true"><i style={{width:n/spent*100+'%',background:colors[index%colors.length]}}/></div>
    </div>)}
   </section>
   <section className="sb-card">
-   <div className="sb-between"><h3>Monthly trends</h3><button onClick={download}><Download size={16}/>Export CSV</button></div>
+   <div className="sb-between"><h3>{group && <ChartColumn size={18}/>}Monthly trends</h3><button onClick={download}><Download size={16}/>Export CSV</button></div>
    <div className="report-year">
     <small><Wallet size={16}/>{month.slice(0,4)} · {group?'Total spending':'Net savings'}</small>
     <strong>{money(group?annual.expense:annual.income-annual.expense)}</strong>
+    {group && <section className="year-bars" aria-label="Monthly spending">
+      {trend.map(({key,amount})=><button key={key} aria-pressed={key===month}
+        aria-label={monthLabel(key)+' spent '+money(amount)} title={monthLabel(key)+' · '+money(amount)}
+        onClick={()=>selectMonth(key)}>
+        <span><i style={{height:amount?Math.max(3,amount/peak*100)+'%':'0%'}}/></span>
+        {monthLabel(key).slice(0,3)}
+      </button>)}
+    </section>}
     {!group && <div><div><small><ArrowDownLeft size={16}/>Income</small>{money(annual.income)}</div>
       <div><small><ArrowUpRight size={16}/>Expenses</small>{money(annual.expense)}</div></div>}
    </div>
+   {group && <p>Choose a month in the chart to see its expenses.</p>}
+   {group && !!history.length && <h4>Other months with activity</h4>}
    <div className="report-history">
-    {months.map(([m,row])=><button key={m} aria-pressed={month===m} onClick={()=>{
+    {history.map(([m,row])=><button key={m} aria-pressed={month===m} onClick={()=>{
       selectMonth(m)
       picker.current?.focus()
     }}>
-     <span>{monthLabel(m)}<small>{!group && 'Income '+money(row.income)+' · '}Spent {money(row.expense)}</small></span>
+     <span>{monthLabel(m)}{!group && <small>Income {money(row.income)} · Spent {money(row.expense)}</small>}</span>
      <b className={group?'':row.income<row.expense?'negative':'positive'}>{group?money(row.expense):money(row.income-row.expense)}</b>
      <ChevronRight size={16}/>
     </button>)}

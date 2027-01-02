@@ -37,3 +37,46 @@
 @media(prefers-reduced-motion:no-preference){
   .report-track i { transition:width .3s ease; }
 }
+
+.trip-report .sb-card { container-type:inline-size; }
+.trip-report h3 { display:flex; align-items:center; gap:8px; }
+.trip-report h3 svg,.trip-report .sb-between>button svg { color:var(--accent); }
+.trip-report .sb-between>button,.trip-report input[type=month] { border-radius:12px; background:var(--bg); border-color:var(--line); }
+.trip-report .report-budget {
+  position:relative; isolation:isolate; overflow:hidden; color:white;
+  background:linear-gradient(112deg,#10284b,#1c5399);
+}
+.trip-report .report-budget:before {
+  content:''; position:absolute; inset:0; z-index:-1;
+  background:repeating-radial-gradient(ellipse 60% 130% at 106% 120%,transparent 0 10px,#98e4ff4d 11px,transparent 12px);
+  mask-image:linear-gradient(100deg,transparent 22%,black);
+}
+.trip-report .report-budget small,.trip-report .report-budget .sb-tools button { color:#d7eaff; }
+.trip-report .report-budget .negative { color:#ffbdae; }
+.trip-report .report-budget .positive { color:#82f6d9; }
+.trip-report .report-budget strong { margin:7px 0; font-size:clamp(28px,4vw,38px); }
+.trip-report .budget-form .sb-primary { border-radius:12px; background:linear-gradient(125deg,#2569ed,#1344ac); }
+.trip-report .report-breakdown { padding-top:18px; border-top:1px solid var(--line); }
+.trip-report .report-category small { border-radius:6px; background:var(--bg); padding:2px 7px; }
+.trip-report .report-year { background:var(--bg); color:var(--ink); padding:16px; }
+.trip-report .report-year small { color:var(--muted); }
+.trip-report .report-year small svg { display:none; }
+.trip-report .report-year strong { font-size:25px; }
+.year-bars { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); margin:18px -6px 0; }
+.sb .year-bars button { display:grid; gap:6px; background:none; border:none; color:var(--muted); padding:0; font-size:11px; grid-template-columns:1fr; }
+.year-bars span { display:flex; align-items:end; height:98px; margin:auto; width:56%; border-bottom:3px solid var(--control-line); }
+.year-bars i { width:100%; background:#6699ea; border-radius:5px 5px 0 0; }
+.sb .year-bars button:is(:hover,[aria-pressed=true]) { color:var(--accent); font-weight:700; }
+.year-bars button:is(:hover,[aria-pressed=true]) span { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 8%,transparent); border-radius:5px 5px 0 0; }
+.year-bars button[aria-pressed=true] i { background:linear-gradient(#4587ff,#184fc6); }
+.trip-report h4 { margin-top:18px; font-weight:600; }
+.trip-report .report-history:empty { display:none; }
+.trip-report .report-history+p { border-top:1px solid var(--line); padding-top:12px; }
+@container (max-width:350px){
+  .year-bars { grid-template-columns:repeat(6,minmax(0,1fr)); gap:12px 0; }
+  .year-bars span { height:60px; }
+  .trip-report .sb-between { flex-wrap:wrap; }
+}
+@media(prefers-reduced-motion:no-preference){
+  .year-bars i { transition:height .3s ease; }
+}

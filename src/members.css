@@ -1,0 +1,43 @@
+.sb-members .roster { --inset:clamp(14px,2vw,22px); }
+.roster-banner {
+  position:relative; isolation:isolate; overflow:hidden; display:flex; align-items:center;
+  justify-content:space-between; gap:10px; flex-wrap:wrap; padding:24px var(--inset);
+  margin:calc(-1 * var(--inset)) calc(-1 * var(--inset)) 18px;
+  border-radius:16px 16px 0 0; background:linear-gradient(110deg,#0d264d,#204889 60%,#255399); color:white;
+}
+.roster-banner span { display:flex; align-items:center; gap:7px; color:#e1efff; font-weight:600; }
+.sb .roster-banner h3 { font-size:clamp(24px,3vw,31px); letter-spacing:-.04em; margin:6px 0 2px; line-height:1.25; }
+.sb .roster-banner small { color:#d2e6ff; }
+.member-art { position:absolute; height:100%; left:52%; transform:translateX(-50%); z-index:-1; pointer-events:none; }
+.sb .roster-banner .invite-member { background:white; color:#164ca8; border:0; min-height:44px; padding:10px 16px; border-radius:13px; box-shadow:0 4px 12px #071d4940; }
+.sb .roster-banner .invite-member:hover { background:#e8f3ff; }
+.roster .member-search input { background:var(--bg); border-color:var(--line); border-radius:12px; }
+.roster .member-search input:focus { background:var(--paper); }
+.roster .member-avatar { border-radius:14px; font-size:17px; }
+.roster span.member-role { color:var(--access); }
+.sb .roster button.member-role,.sb .member-clear { background:var(--button-tint); color:var(--access); box-shadow:none; border:1px solid transparent; border-radius:12px; }
+.sb .member-clear { margin-bottom:10px; min-height:36px; }
+.sb .member-options button:hover,.sb .roster button.member-role:hover { border-color:var(--access); }
+.sb .member-guide { background:var(--paper); }
+.sb .member-guide h3 { margin-bottom:0; }
+.sb .member-guide p { margin:3px 0 12px; }
+.sb .member-guide .role-guide-item {
+  display:grid; grid-template-columns:34px 1fr; align-items:start; width:100%; gap:12px;
+  padding:14px 8px; border-radius:12px; text-align:left; border-color:transparent; opacity:1;
+}
+.role-guide-item strong { display:flex; align-items:center; justify-content:space-between; font-weight:650; }
+.role-guide-item b { font-size:12px; color:var(--muted); min-width:23px; line-height:22px; text-align:center; background:var(--bg); border-radius:8px; }
+.member-guide .role-guide-item small { margin-top:3px; }
+.role-guide-item i { width:34px; height:34px; border-radius:11px; display:grid; place-items:center; color:#1755bd; background:#dfebff; }
+.role-guide-item i[data-role=admin] { color:#693ac3; background:#eee7ff; }
+.role-guide-item i[data-role=member] { color:#046452; background:#cef5e9; }
+.role-guide-item i[data-role=viewer] { color:#9d5109; background:#fff0d3; }
+.sb .role-guide-item svg { color:inherit; margin:0; }
+.sb .member-guide .role-guide-item:is(:enabled:hover,[aria-pressed=true]) { background:var(--button-tint); }
+.sb .member-guide .role-guide-item[aria-pressed=true] { border-color:var(--access); }
+@media(max-width:570px){
+  .member-art { display:none; }
+  .roster-banner { padding-block:18px; }
+  .sb .roster-banner .invite-member { padding-inline:10px; font-size:13px; }
+  .roster .member-row { padding-block:16px; }
+}
