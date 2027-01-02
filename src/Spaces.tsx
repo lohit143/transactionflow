@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, House, LockKeyhole, Plus, Users, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, House, Layers3, LockKeyhole, Plus, Search, ShieldCheck, Users, X } from 'lucide-react'
+import SpaceArt from './SpaceArt'
 import { shareClient } from './cloudShares'
 import type { Account } from './storage'
 import './spaces.css'
@@ -40,9 +41,11 @@ export default function Spaces(props: Props) {
   },[props.account,props.uid,currentSpace])
   return <>
     <button className="space-trigger" aria-label={props.current ? 'Switch spaces' : 'Spaces, Personal'} aria-haspopup="dialog"
-      onClick={() => {setOpen(true);setAlert(false)}}>
+      aria-expanded={open} onClick={() => {setOpen(true);setAlert(false)}}>
+      <Layers3 size={17}/> Spaces
+      {!props.current && <span className="sp-personal">Personal</span>}
       {alert && <span className="space-dot" title="Space updates or pending sync"/>}
-      {props.current ? <><Users size={14}/> Spaces</> : <><LockKeyhole size={13}/> Personal</>} <ChevronDown size={14}/>
+      <ChevronDown size={15}/>
     </button>
     {open && <Directory {...props} close={() => setOpen(false)}/>}
   </>
@@ -70,6 +73,28 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
   const [reload, setReload] = useState(0)
   const [notice, setNotice] = useState('')
   const [id, setId] = useState('')
+  const [query,setQuery]=useState('')
+  const [online,setOnline]=useState(navigator.onLine)
+  const input=useRef<HTMLInputElement>(null)
+  const start=useRef<HTMLButtonElement>(null)
+  const wasCreating=useRef(false)
+  useEffect(()=>{
+    const update=()=>{
+      setOnline(navigator.onLine)
+      if(!creating)setReload(n=>n+1)
+    }
+    window.addEventListener('online',update)
+    window.addEventListener('offline',update)
+    return ()=>{
+      window.removeEventListener('online',update)
+      window.removeEventListener('offline',update)
+    }
+  },[creating])
+  useEffect(()=>{
+    if(creating)ref.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus()
+    else if(wasCreating.current)start.current?.focus()
+    wasCreating.current=creating
+  },[creating])
   useEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
@@ -85,6 +110,7 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
       try {
         const scope=scopeFor(account.id,uid)
         if(!navigator.onLine){
+          setInvites([])
           const saved=await snapshots(scope)
           if(active){
             setItems(saved.map(({sid,data})=>({id:sid,name:data.name,kind:data.group?'group':'family',owner_id:'',space_members:[{role:data.role}]})))
@@ -93,6 +119,7 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
           return
         }
         const client = await shareClient(account, uid)
+        setNotice(previous=>previous.startsWith('Offline')?'':previous)
         const {data, error} = await client.from('spaces')
           .select('id,name,kind,owner_id,space_members(role)')
           .eq('space_members.user_id', uid).order('created_at', {ascending:false})
@@ -130,56 +157,92 @@ function Directory({account, uid, close, select, current}: Props & {close: () =>
     }
   }
 
+  function back(){
+    setCreating(false);setError('');setReload(n=>n+1)
+  }
+  const filtered=items.filter(s=>s.name.toLowerCase().includes(query.trim().toLowerCase()))
+  const duplicate=items.some(s=>s.name.toLowerCase()===name.trim().toLowerCase())
+  const family=kind==='family'
+  const canCreate=uid && online && !error
+  const status=busy?'Loading spaces…':notice
   return <dialog ref={ref} className="new-dialog space-panel" aria-labelledby="spaces-heading"
-    onCancel={close}>
-    <div className="flex items-center justify-between">
-      <h2 id="spaces-heading">{creating ? 'Create a space' : 'Your spaces'}</h2>
-      <button aria-label="Close spaces" onClick={close}><X size={19}/></button>
+    onCancel={e=>{
+      if(creating){e.preventDefault();if(!busy)back()}
+      else close()
+    }}>
+    <div className="sp-banner">
+      <SpaceArt type={creating?kind:'directory'}/>
+      <button className="sp-close" aria-label="Close spaces" onClick={close}><X size={18}/></button>
+      {creating ? <button className="sp-back" type="button" disabled={busy} onClick={back}>
+        <ArrowLeft size={15}/>Your spaces</button> :
+        <div className="sp-label"><Layers3 size={16}/>Transaction Flow</div>}
+      <h2 id="spaces-heading">{creating?'Create a space':'Your spaces'}</h2>
     </div>
-    {creating ? <form onSubmit={e => {e.preventDefault(); void create()}}>
-      <fieldset disabled={busy}>
-        <legend>Space type</legend>
-        <div className="grid grid-cols-2 gap-2">
-          {(['family','group'] as const).map(type =>
-            <button key={type} type="button" aria-pressed={kind===type} onClick={() => setKind(type)}>
-              {type==='family' ? <House/> : <Users/>}
-              <strong>{type==='family' ? 'Family' : 'Group'}</strong>
-              <small>{type==='family' ? 'Household finances' : 'Trips and shared costs'}</small>
-            </button>)}
-        </div>
-        <label>Space name
-          <input required maxLength={60} value={name} onChange={e => setName(e.target.value)}
-            placeholder={kind==='family' ? 'e.g. Dhara family' : 'e.g. Darjeeling trip'}/>
-        </label>
-      </fieldset>
-      <p>Shared spaces use the cloud. Your personal transactions stay separate.</p>
-      <div className="flex gap-3">
-        <button type="button" disabled={busy} onClick={() => {setCreating(false);setError('');setReload(n=>n+1)}}>Cancel</button>
-        <button className="space-primary" disabled={!name.trim() || busy}>{busy ? 'Creating…' : 'Create space'}</button>
+    {creating ? <form onSubmit={e=>{e.preventDefault();if(online)void create()}}>
+      <div className="sp-body">
+        <fieldset disabled={busy}>
+          <legend>What will you track?</legend>
+          <div className="sp-choice">
+            {(['family','group'] as const).map(type=>
+              <button className={type} key={type} type="button" aria-pressed={kind===type} onClick={()=>setKind(type)}>
+                <span className="sp-icon">{type==='family'?<House/>:<Users/>}</span>
+                <span className="sp-tick">{kind===type && <Check size={13} strokeWidth={3}/>}</span>
+                <strong>{type==='family'?'Family':'Group'}</strong>
+                <small>{type==='family'?'Track household income, bills and savings.':'Split expenses and settle up with friends.'}</small>
+              </button>)}
+          </div>
+          <div className="sp-heading"><label htmlFor="sp-name">Space name</label><small>{name.length}/60</small></div>
+          <input id="sp-name" ref={input} required maxLength={60} value={name} autoComplete="off"
+            onChange={e=>setName(e.target.value)} placeholder={family?'e.g. Dhara family':'e.g. Darjeeling trip'}/>
+          <div className="sp-examples">{!name.trim() ? (family?['Our home','Family budget']:['Weekend trip','Flatmates']).map(v=>
+            <button key={v} type="button" onClick={()=>{setName(v);input.current?.focus()}}>{v}</button>) :
+            <small role="status">{duplicate?'You already have a space with this name.':'You can invite people from Members after setup.'}</small>}</div>
+        </fieldset>
+        <div className="sp-info"><ShieldCheck size={18}/> <span>Only invited members can join. Your personal transactions stay private.</span></div>
+        {!online && <p role="status">Reconnect to create this space. Your draft is still here.</p>}
+        {error && <p role="alert">{error}</p>}
+      </div>
+      <div className="sp-foot">
+        <button type="button" disabled={busy} onClick={back}>Cancel</button>
+        <button className="space-primary" disabled={!name.trim()||busy||!online}>{busy?'Creating…':'Create space'}<ArrowRight size={17}/></button>
       </div>
     </form> : <>
-      <button className="space-row" aria-current={!current} onClick={()=>choose('')}>
-        <LockKeyhole/><span>Personal<small>Only you can see this ledger</small></span>{!current && <Check/>}
-      </button>
-      {invites.length>0 && <h3>Invitations</h3>}
-      {invites.map(i=><div key={i.id} className="invite-card">
-        <strong>{i.name}</strong><small>{i.email} invited you as {i.role}. Members can see your email and shared entries.</small>
-        <div className="flex"><button disabled={busy} onClick={()=>reply(i.id,true)}>Accept</button>
-        <button disabled={busy} onClick={()=>reply(i.id,false)}>Decline</button></div>
-      </div>)}
-      <h3>Shared spaces</h3>
-      <p role="status">{!uid ? 'Sign in to Sync to access family and group spaces.' : busy ? 'Loading spaces…' :
-        notice || (items.length ? 'Choose a space to open its ledger.' : 'Create a separate space for your household or a trip.')}</p>
-      {items.map(s => <button className="space-row" aria-current={s.id===current} onClick={()=>choose(s.id)} key={s.id}>
-        {s.kind==='family' ? <House/> : <Users/>}
-        <span>{s.name}<small className="capitalize">{s.kind}</small></span>
-        <small className="capitalize">{s.owner_id===uid ? 'Owner' : s.space_members[0]?.role}</small>
-      </button>)}
-      {uid && navigator.onLine && !busy && (error ? <button onClick={() => setReload(n=>n+1)}>Try again</button> :
-        <button className="space-primary" onClick={() => {
-          setId(crypto.randomUUID());setName('');setCreating(true);setNotice('')
-        }}><Plus size={17}/>New space</button>)}
+      <div className="sp-body">
+        <button className="space-row" aria-current={!current} onClick={()=>choose('')}>
+          <span className="sp-icon"><LockKeyhole/></span>
+          <span className="sp-copy"><strong>Personal</strong><small>Only you can see this ledger</small></span>
+          {!current?<span className="sp-active"><Check size={14}/>Active</span>:<ChevronRight size={16}/>}
+        </button>
+        {!!invites.length && <h3>Invitations ({invites.length})</h3>}
+        {invites.map(i=><div key={i.id} className="invite-card">
+          <strong>{i.name}</strong><small>{i.email} invited you as {i.role}. Members can see your email and shared entries.</small>
+          <div className="flex"><button disabled={busy} onClick={()=>reply(i.id,true)}>Accept</button>
+            <button disabled={busy} onClick={()=>reply(i.id,false)}>Decline</button></div>
+        </div>)}
+        <div className="sp-heading"><h3>Shared spaces</h3>{!!items.length && <small>{items.length} total</small>}</div>
+        {(items.length>4||query) && <div className="sp-search"><Search size={17}/>
+          <input type="search" aria-label="Find a space" placeholder="Find a space" value={query} onChange={e=>setQuery(e.target.value)}/></div>}
+        {status && <p role="status">{status}</p>}
+        {error && <p role="alert">{error}</p>}
+        {!busy && !items.length && !error && <div className="sp-empty">
+          <div className="family"><span className="sp-icon"><House/></span><span><strong>Family</strong><small>Plan your household budget together.</small></span></div>
+          <div className="group"><span className="sp-icon"><Users/></span><span><strong>Group</strong><small>Split costs for trips, rent or meals.</small></span></div>
+        </div>}
+        {!!items.length && !filtered.length && <p role="status">No matching spaces. Try a different name.</p>}
+        {filtered.map(s=><button className={'space-row '+s.kind} aria-current={s.id===current} onClick={()=>choose(s.id)} key={s.id}>
+          <span className="sp-icon">{s.kind==='family'?<House/>:<Users/>}</span>
+          <span className="sp-copy"><strong>{s.name}</strong>
+            <small className="capitalize">{s.kind} · {s.owner_id===uid?'Owner':s.space_members[0]?.role}</small></span>
+          {s.id===current?<span className="sp-active"><Check size={14}/>Active</span>:<ChevronRight size={17}/>}
+        </button>)}
+      </div>
+      <div className="sp-foot">
+        {canCreate ? <button ref={start} disabled={busy} className="space-primary" onClick={()=>{
+          setId(crypto.randomUUID());setName('');setKind('family');setCreating(true);setNotice('');setQuery('')
+        }}><Plus size={18}/>New space</button> : error ?
+        <button onClick={()=>setReload(n=>n+1)}>Try again</button> :
+        <small>{uid?'Connect to the internet to create a space.':'Sign in to Sync to create or join a shared space.'}</small>}
+      </div>
     </>}
-    {error && <p role="alert">{error}</p>}
   </dialog>
 }
