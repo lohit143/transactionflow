@@ -173,9 +173,22 @@ try {
   await shareSearch.clear();
   await button('Received').click();
   await page.getByText('Nothing received yet').waitFor();
+  await button('Check for shares').click();
+  await page.getByText('Nothing received yet').waitFor();
+  if (process.env.TF_SHARE_PREVIEW) {
+    for (const width of [1200,320,390]) {
+      await page.setViewportSize({width,height:760});
+      await page.evaluate(dark=>document.documentElement.classList.toggle('dark',dark),width===390);
+      const panel = page.locator('.sharing');
+      assert.ok(await panel.evaluate(node=>node.scrollWidth<=node.clientWidth));
+      await panel.screenshot({path:process.env.TF_SHARE_PREVIEW+'inbox'+width+'.png', animations:'disabled'});
+    }
+    await page.evaluate(()=>document.documentElement.classList.remove('dark'));
+    await page.setViewportSize({width:1280,height:800});
+  }
   await button('Sent').click();
   await page.getByText('Nothing shared yet').waitFor();
-  await page.getByRole('button', { name: 'Share', exact: true }).click();
+  await button('Start sharing').click();
   await button('Date range').click();
   assert.equal(await page.locator('.sharing input[type=date]').count(), 2);
   await button('Date range').click();

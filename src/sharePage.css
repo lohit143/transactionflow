@@ -1,0 +1,102 @@
+.share-page .share-identity {
+  display:flex;
+  align-items:center;
+  gap:12px;
+}
+.share-identity > span {
+  display:grid;
+  place-items:center;
+  flex:none;
+  width:46px;
+  height:46px;
+  border-radius:14px;
+  color:var(--share-blue);
+  background:var(--button-tint);
+}
+.share-identity h2 { line-height:1.2; }
+.share-identity p { color:var(--muted); font-size:13px; margin-top:3px; }
+.share-page .share-title { margin-block:10px 20px; }
+.share-page .share-switch button[aria-pressed=true] {
+  background:#215dcc;
+  color:white;
+  box-shadow:0 2px 5px #12347720;
+}
+.share-page.sharing .share-tabs {
+  gap:6px;
+  padding-bottom:10px;
+}
+.share-page.sharing .share-tabs button {
+  border:0;
+  border-radius:10px;
+  padding-inline:16px;
+  min-height:40px;
+}
+.share-page.sharing .share-tabs button:is([aria-pressed=true],:hover) {
+  background:var(--button-tint);
+  color:var(--share-blue);
+}
+.share-page .share-history .share-welcome {
+  display:grid;
+  grid-template-columns: minmax(240px,38%) minmax(0,1fr);
+  align-items:center;
+  text-align:left;
+  padding:0;
+  overflow:hidden;
+  border-radius:20px;
+}
+.receipt-art {
+  display:grid;
+  place-items:center;
+  align-self:stretch;
+  background:radial-gradient(color-mix(in srgb,var(--share-blue) 13%,transparent) .85px,transparent 1px) center/16px 16px,
+    linear-gradient(100deg,var(--button-tint),var(--paper));
+  mask-image:linear-gradient(to right,black 85%,transparent);
+}
+.share-welcome .receipt-art svg { width:min(82%,245px); margin:0; }
+.share-welcome .share-message { padding:46px 32px; max-width:500px; }
+.share-welcome .share-message h3 {
+  font-weight:700;
+  font-size:clamp(21px,2.2vw,26px);
+  line-height:1.25;
+  letter-spacing:-.035em;
+}
+.share-welcome .share-message p { font-size:14px; line-height:1.6; margin:10px 0 20px; }
+.share-welcome .share-message button {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:9px;
+  color:white;
+  background:#215dcc;
+  box-shadow:0 3px 8px #215dcc29;
+  min-height:44px;
+  font-weight:600;
+  padding:0 18px;
+  border-radius:12px;
+}
+.share-welcome .share-message button:hover { background:#174baa; }
+.share-welcome .share-message button:active { scale:.98; }
+.share-welcome .share-note {
+  grid-column:1/-1;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  border-top:1px solid var(--line);
+  padding:15px 20px;
+  color:var(--muted);
+  font-size:13px;
+}
+.share-welcome :is(.share-note,button) svg { margin:0; flex:none; color:inherit; }
+.share-welcome .share-note svg { color:var(--green); }
+@media(max-width:700px) {
+  .share-page .share-title { flex-direction:column; align-items:stretch; gap:16px; margin-bottom:12px; }
+  .share-page .share-switch button { flex:1; padding-inline:4px; }
+  .share-page.sharing .share-tabs { gap:2px; }
+  .share-page.sharing .share-tabs button { padding:0; flex:1; font-size:13px; min-height:44px; }
+  .share-page .share-history .share-welcome { grid-template-columns:minmax(0,1fr); text-align:center; }
+  .receipt-art { mask-image:linear-gradient(black 80%,transparent); }
+  .share-welcome .receipt-art svg { width:164px; }
+  .share-welcome .share-message { padding:8px 18px 24px; margin:auto; }
+  .share-welcome .share-note { font-size:12px; text-align:left; }
+}

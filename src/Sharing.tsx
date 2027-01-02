@@ -2,7 +2,8 @@ import { Direction, TransactionCells } from './TransactionCells';
 import { cloudList, sendCloud, shareClient } from './cloudShares';
 import type { Account } from './storage';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Cloud, Monitor, ShieldCheck, ChevronDown, CalendarDays, Inbox, Loader2, Search, Send, Share2, X } from 'lucide-react';
+import { ArrowLeft, Cloud, Monitor, ShieldCheck, ChevronDown, CalendarDays, Inbox, Loader2, Search, Send, Share2, X, RefreshCw } from 'lucide-react';
+import './sharePage.css';
 import { displayDate, displayTime } from './ledgerFormat';
 import { shareFields, type forAccount, type Share, type SharedRow, type ShareField, type Transaction } from './storage';
 
@@ -75,7 +76,6 @@ export default function Sharing({ owner, uid, unread, db, transactions, onDismis
   const selectedIds = new Set(chosen);
   const selected = transactions.filter(row => selectedIds.has(row.uuid));
   const hiddenCount = selected.length - visibleTransactions.filter(row => selectedIds.has(row.uuid)).length;
-  const TabIcon = icons[tab];
   const allVisibleSelected = visibleTransactions.length > 0 && visibleTransactions.every(row => selectedIds.has(row.uuid));
 
   useEffect(() => {
@@ -275,7 +275,12 @@ export default function Sharing({ owner, uid, unread, db, transactions, onDismis
   return <section className="sharing share-page" aria-labelledby="sharing-title">
     <button className="return-ledger" disabled={busy} onClick={onDismiss}><ArrowLeft size={16}/>Back to transactions</button>
     <div className="share-title">
-      <h2 id="sharing-title" ref={title} tabIndex={-1}>Share transactions</h2>
+      <div className="share-identity">
+        <span><Share2 size={22}/></span>
+        <div><h2 id="sharing-title" ref={title} tabIndex={-1}>Share transactions</h2>
+          <p>{cloud ? 'Share across devices' : 'Share on this browser only'}</p>
+        </div>
+      </div>
       <div className="share-switch">
         {[false, true].map(remote => <button key={String(remote)} disabled={busy || (remote && !uid)}
           aria-pressed={cloud === remote} onClick={() => {
@@ -484,9 +489,34 @@ export default function Sharing({ owner, uid, unread, db, transactions, onDismis
       </div> : <div className="share-history">
         {loading && <p role="status">Loading shares…</p>}
         {loadError && <p role="alert">{loadError} <button onClick={() => refresh(n => n + 1)}>Retry</button></p>}
-        {!loading && !loadError && !shares.length && <div className="share-empty"><TabIcon size={26}/>
-          <strong>{tab === 'Sent' ? 'Nothing shared yet' : 'Nothing received yet'}</strong>
-          <p>{tab === 'Sent' ? 'You can revoke access here after sharing.' : 'Transactions shared with you will appear here.'}</p>
+        {!loading && !loadError && !shares.length && <div className="share-empty share-welcome">
+          <div className="receipt-art" aria-hidden="true">
+            <svg viewBox="0 0 240 180" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
+              <ellipse cx="119" cy="149" rx="82" ry="12" fill="currentColor" stroke="none" opacity=".09"/>
+              <path d="M46 107 72 72h96l26 35-10 31H58Z" fill="#abc9ff"/>
+              <path d="M62 106 79 83h82l16 23" fill="#517cda"/>
+              <g transform="rotate(-8 120 88)">
+                <path d="M83 121V23l10 6 9-6 9 6 9-6 9 6 9-6 9 6 10-6v98Z" fill="var(--paper)"/>
+                <path d="M97 73h44M97 83h29M97 95h44" opacity=".42" strokeDasharray="40 6"/>
+                <path d="M97 43h14m-14 5h14m-11-5c10 0 10 10-2 10l9 9"/>
+                <path d="M124 54h18" strokeWidth="5"/>
+              </g>
+              <path d="M46 107h48l8 12h36l8-12h48v27q0 10-10 10H56q-10 0-10-10Z" fill="#356ce0" stroke="#2453b7"/>
+              <path d="M106 132h28" stroke="white" strokeWidth="3"/>
+              <circle cx="168" cy="55" r="19" fill="#087e73" stroke="var(--paper)" strokeWidth="3"/>
+              <path d="M168 47v16m-7-7 7 7 7-7" stroke="white" transform={tab==='Sent'?'rotate(180 168 55)':undefined}/>
+              <path d="M50 52h12m-6-6v12m138 23h8m-4-4v8M35 87h6m-3-3v6"/>
+            </svg>
+          </div>
+          <div className="share-message">
+            <h3>{tab === 'Sent' ? 'Nothing shared yet' : 'Nothing received yet'}</h3>
+            <p>{tab === 'Sent' ? 'Choose transactions and recipients to send a read-only copy. You can revoke access here later.'
+              : cloud ? 'Ask the sender to select Cloud and use your account email. Shared transactions will appear here.'
+              : 'Ask the sender to select This browser and share with your email on this device.'}</p>
+            {tab==='Sent' ? <button onClick={()=>changeTab('Share')}><Share2 size={16}/>Start sharing</button>
+              : <button onClick={()=>refresh(n=>n+1)}><RefreshCw size={16}/>Check for shares</button>}
+          </div>
+          <div className="share-note"><ShieldCheck size={17}/>Shared copies stay separate from your balance and exports.</div>
         </div>}
         {!!shares.length && <p>Shared copies stay separate from your balance and exports.</p>}
         {shares.map(item => <section key={item.shareId}>
