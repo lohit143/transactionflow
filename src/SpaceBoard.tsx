@@ -42,11 +42,18 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
  const panel=useRef<HTMLDivElement>(null)
  const membersButton=useRef<HTMLButtonElement>(null)
  const reportsButton=useRef<HTMLButtonElement>(null)
- const origin=view==='members'?membersButton:view==='reports'?reportsButton:null
+ const settleButton=useRef<HTMLButtonElement>(null)
+ const origin={members:membersButton,reports:reportsButton,settle:settleButton,overview:null}[view]
+ const returnFocus=useRef<HTMLButtonElement|null>(null)
  const closing=useRef(false)
  const [question,ask]=useConfirm()
  useLayoutEffect(()=>{
-   if(!origin)return
+   if(!origin){
+     returnFocus.current?.focus({preventScroll:true})
+     returnFocus.current=null
+     return
+   }
+   panel.current?.querySelector<HTMLButtonElement>('.sb-view button')?.focus({preventScroll:true})
    const animation=zoom(panel.current,origin.current)
    return ()=>animation?.cancel()
  },[origin])
@@ -55,6 +62,7 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
    closing.current=true
    const animation=origin?zoom(panel.current,origin.current,true):undefined
    await animation?.finished.catch(()=>{})
+   returnFocus.current=origin?.current??null
    setView('overview');closing.current=false
    animation?.cancel()
  }
@@ -216,10 +224,10 @@ export default function SpaceBoard({spaceName,sid,uid,account,select,onName,pers
          {canAdd?<UserPlus size={18}/>:<Users size={18}/>}{manager&&awaiting.length>0&&<span className="sb-count" aria-hidden="true">{awaiting.length}</span>}</button>
       </div>}
      </div>
-     {board && !offline && (view==='overview'||view==='reports') && <div className="sb-actions" inert={view==='reports'}>
+     {board && !offline && view!=='members' && <div className="sb-actions" inert={view!=='overview'}>
       {canAdd && <button className="sb-primary" disabled={busy} onClick={()=>setEditing('new')}>
        <Plus size={17}/>{group?'Add expense':'Add entry'}</button>}
-      {group && <button onClick={()=>setView('settle')}><HandCoins size={17}/>Settle up</button>}
+      {group && <button ref={settleButton} onClick={()=>setView('settle')}><HandCoins size={17}/>Settle up</button>}
       <button ref={reportsButton} onClick={()=>setView('reports')}><ChartColumn size={17}/>Reports</button>
      </div>}
     </div>

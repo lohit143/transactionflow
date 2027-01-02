@@ -651,6 +651,15 @@ try {
   assert.equal(await page.locator('header .space-trigger').innerText(),'Trip');
   await button('Add expense').click();
   await page.getByLabel('Amount',{exact:true}).fill('15.01');
+  const result = page.locator('.split-result');
+  await result.getByText('You get back ₹7.51').waitFor();
+  await page.locator('#expense-payer').selectOption('guest');
+  await result.getByText('You owe ₹7.50').waitFor();
+  await page.locator('#expense-payer').selectOption('new-user');
+  await page.locator('.split-row').filter({hasText:'guest@example.org'}).locator('input').uncheck();
+  await result.getByText('Your share ₹15.01').waitFor();
+  await page.locator('.split-count button').click();
+  await result.getByText('You get back ₹7.51').waitFor();
   await button('Optional details').click();
   await page.getByLabel(/^Remarks/).fill('Taxi');
   await button(/^Save (expense|transaction)$/).click();
@@ -658,6 +667,15 @@ try {
   assert.deepEqual(sharedLedger[0].portions,{guest:751,'new-user':750});
   assert.deepEqual(sharedLedger[0].paid,{'new-user':1501});
   await button('Settle up').click();
+  await button('Back to overview').waitFor();
+  assert.ok(await page.locator('.sb-panel').evaluate(panel=>{
+    const target=document.querySelector('.sb-actions button:has(.lucide-hand-coins)').getBoundingClientRect();
+    const [x,y]=panel.style.transformOrigin.split(' ').map(parseFloat);
+    const box=panel.getBoundingClientRect();
+    const scale=box.width/panel.offsetWidth;
+    return Math.abs(box.left+x*scale-target.left-target.width/2)<2 &&
+      Math.abs(box.top+y*scale-target.top-target.height/2)<2;
+  }));
   await page.getByText('Owes ₹7.51').waitFor();
   async function openPersonal(){
     await page.locator('.space-trigger').click();

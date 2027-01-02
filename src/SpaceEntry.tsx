@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Wallet, Users } from 'lucide-react'
 import TransactionForm from './TransactionForm'
 import { allocate, money, paise, type Entry, type Method, type Person, type Values } from './spaceLedger'
 
@@ -41,6 +42,13 @@ export default function SpaceEntry({group,people,uid,entry,spaceName,counterpart
 
  const share=portions[uid]??0
  const noShare=group && total>0 && !issue && !share
+ const balance=(paid[uid]??0)-share
+ const instructions={
+   equal:'Select everyone who shares the cost, including the payer if applicable.',
+   exact:'Enter each person’s cost. The amounts must match the expense.',
+   percent:'Enter each person’s percentage. The total must be 100%.',
+   shares:'Enter parts per person. Someone with 2 parts pays twice as much as someone with 1.'
+ }
 
  function rows(values:Inputs,update:(v:Inputs)=>void,label:string) {
    return people.map(p=><div className="split-row" key={p.id}>
@@ -49,10 +57,10 @@ export default function SpaceEntry({group,people,uid,entry,spaceName,counterpart
        if(e.target.checked) next[p.id]=''
        else delete next[p.id]
        update(next)
-     }}/><span>{p.email}</span></label>
-     {p.id in values && (label==='equal' ? <strong>{portions[p.id]!==undefined && money(portions[p.id])}</strong> :
-       <input inputMode="decimal" aria-label={label+' '+p.email} placeholder={label==='percent'?'%':label==='shares'?'Parts':'₹'}
-        value={values[p.id]} onChange={e=>update({...values,[p.id]:e.target.value})}/>)}
+     }}/><span>{p.id===uid && <b>You · </b>}{p.email}</span></label>
+     {p.id in values && label!=='equal' && <input inputMode="decimal" aria-label={label+' '+p.email} placeholder={label==='percent'?'%':label==='shares'?'Parts':'₹'}
+        value={values[p.id]} onChange={e=>update({...values,[p.id]:e.target.value})}/>}
+     {label!=='Payment' && label!=='exact' && portions[p.id]!==undefined && <strong>{money(portions[p.id])}</strong>}
    </div>)
  }
 
@@ -79,21 +87,36 @@ export default function SpaceEntry({group,people,uid,entry,spaceName,counterpart
      </label>}>
    {historical && <p className="split">This expense includes a former member. Its amount and split are locked.</p>}
    {group && !historical && <div className="split">
-     <div className="split-options">
-       <label>Paid by<select value={payer} onChange={e=>setPayer(e.target.value)}>
-         {people.map(p=><option key={p.id} value={p.id}>{p.email}</option>)}
+     <div className="split-step">
+       <label htmlFor="expense-payer"><Wallet size={17}/>Who paid?</label>
+       <select id="expense-payer" value={payer} onChange={e=>setPayer(e.target.value)}>
+         {people.map(p=><option key={p.id} value={p.id}>{p.id===uid?'You · ':''}{p.email}</option>)}
          <option value="">Multiple payers</option>
-       </select></label>
-       <label>Split between<select aria-label="Split method" value={method} onChange={e=>{
+       </select>
+     </div>
+     {!payer && <fieldset><legend>Who contributed money? Enter the amount each paid.</legend>{rows(payments,setPayments,'Payment')}</fieldset>}
+     <div className="split-step">
+       <label htmlFor="expense-method"><Users size={17}/>Who shares the cost?</label>
+       <select id="expense-method" aria-label="Split method" value={method} onChange={e=>{
          setMethod(e.target.value as Method)
          setWeights(Object.fromEntries(Object.keys(weights).map(k=>[k,''])))
        }}>
-         <option value="equal">Equally</option><option value="exact">Exact amounts</option>
-         <option value="percent">Percentage</option><option value="shares">Shares</option>
-       </select></label>
+         <option value="equal">Split equally</option><option value="exact">Exact amounts</option>
+         <option value="percent">By percentage</option><option value="shares">By parts</option>
+       </select>
      </div>
-     {!payer && <fieldset><legend>Payments</legend>{rows(payments,setPayments,'Payment')}</fieldset>}
-     <fieldset><legend className={payer?'sr-only':undefined}>Shares</legend>{rows(weights,setWeights,method)}</fieldset>
+     <small>{instructions[method]}</small>
+     <fieldset><legend className="sr-only">People sharing the cost</legend>
+       <div className="split-count"><span>{Object.keys(weights).length} of {people.length} selected</span>
+         {Object.keys(weights).length<people.length && <button type="button" onClick={()=>setWeights(Object.fromEntries(people.map(p=>[p.id,weights[p.id]??''])))}>Select all</button>}
+       </div>
+       {rows(weights,setWeights,method)}
+     </fieldset>
+     {total>0 && !issue && <div className="split-result" role="status">
+       <span>You paid <b>{money(paid[uid]??0)}</b></span>
+       <span>Your share <b>{money(share)}</b></span>
+       <span>{balance>0?'You get back':balance<0?'You owe':'All settled'} <b>{money(Math.abs(balance))}</b></span>
+     </div>}
      {entry && entry.method!=='equal' && <small>Previous split shown as exact amounts to preserve rounding.</small>}
      <p aria-live="polite" className="split-issue">{amount && total ? issue : ''}</p>
    </div>}

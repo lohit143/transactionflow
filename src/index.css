@@ -818,17 +818,29 @@ body:has(.new-dialog[open]) { overflow: hidden; }
 .list-placeholder i:nth-child(2) { width: 34%; }
 .list-placeholder i:last-child { width: 18%; margin-left: auto; }
 .flow button:disabled { cursor: wait; opacity: .68; }
-.flow button:active:not(:disabled) { filter: brightness(.9); }
+.flow button:enabled:not([aria-disabled=true]), .flow summary { cursor:pointer; touch-action:manipulation; }
+.flow button:enabled:not([aria-disabled=true]):active, .flow summary:active {
+  filter:brightness(.9);
+  box-shadow:inset 0 0 0 2px color-mix(in srgb,currentColor 18%,transparent);
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  .flow .sb-actions button:enabled:hover, .flow .sb-primary:enabled:hover {
+    translate:0 -1px;
+    box-shadow:0 4px 10px #153c8024;
+  }
+  .flow .sb-tools button:enabled:hover svg { scale:1.1; }
+}
 @media (max-width: 700px) {
   .summary-placeholder .balance { min-height: 87px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .flow button, .choices :is(label, button) {
-    transition: scale 140ms ease-out, background-color 170ms, color 170ms, box-shadow 170ms;
+  .flow button, .flow .sb button, .flow summary, .choices :is(label, button) {
+    transition:scale 190ms cubic-bezier(.2,1.5,.4,1), translate 150ms ease-out, background-color 170ms, border-color 150ms, color 170ms, box-shadow 170ms;
   }
-  .flow button:active:not(:disabled, .transaction-line), .choices :is(label, button):active { scale: .95; transition-duration: 65ms; }
+  .flow button:active:not(:disabled,[aria-disabled=true]), .choices label:active { scale:.96; translate:0 1px; transition-duration:65ms; }
+  .flow :is(summary,button.transaction-line,button.space-row,.report-history button):active { scale:.99; transition-duration:65ms; }
   .page-title button:hover { box-shadow: 0 4px 12px #215dcc30; }
-  .flow button svg { transition: transform 200ms ease; }
+  .flow button svg { transition:transform 200ms ease, scale 160ms ease; }
   .page-title button:hover svg { transform: rotate(90deg); }
   .toolbar button:hover svg { transform: translateY(-2px); }
   .entry { transition: background-color 160ms ease; }
